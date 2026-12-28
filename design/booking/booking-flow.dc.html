@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/senses-studio-design-system-fa14cb5f-94c5-4036-ac3c-59b4f71bc3ab/colors_and_type.css">
+  <link rel="stylesheet" href="_ds/senses-studio-design-system-fa14cb5f-94c5-4036-ac3c-59b4f71bc3ab/styles.css">
+  <script src="_ds/senses-studio-design-system-fa14cb5f-94c5-4036-ac3c-59b4f71bc3ab/_ds_bundle.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: var(--cream, #f5efea); }
+    a { color: var(--taupe); } a:hover { color: var(--espresso); }
+    @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+    ::-webkit-scrollbar { display: none; }
+  </style>
+</helmet>
+<div style="min-height:100vh;background:var(--cream);display:flex;align-items:center;justify-content:center;padding:40px 20px;box-sizing:border-box;font-family:'Montserrat','Noto Sans TC',system-ui,sans-serif;font-weight:300">
+  <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" hint-size="402px,874px">
+    <div style="min-height:100%;background:var(--cream);display:flex;flex-direction:column;position:relative;color:var(--ink);font-family:'Montserrat','Noto Sans TC',system-ui,sans-serif;font-weight:300">
+
+      <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+        <div style="position:absolute;top:66px;left:50%;transform:translateX(-50%);z-index:20;background:var(--espresso);color:var(--cream);font-size:12px;padding:10px 18px;border-radius:999px;white-space:nowrap;box-shadow:var(--shadow-md);animation:rise .45s var(--ease)">{{ toast }}</div>
+      </sc-if>
+
+      <!-- 1 · 選擇時間 -->
+      <sc-if value="{{ isBook }}" hint-placeholder-val="{{ true }}">
+        <div data-screen-label="選擇時間" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div style="width:44px"></div>
+            <img src="assets/logo-combo-black.png" alt="Senses Studio" style="height:30px;opacity:.9">
+            <div onClick="{{ goMine }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)" style-active="transform:scale(.95)">
+              <svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            </div>
+          </div>
+          <sc-if value="{{ rescheduling }}" hint-placeholder-val="{{ false }}">
+            <div style="margin:18px 22px 0;background:var(--blush);border-radius:16px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+              <div style="font-size:12px;color:var(--espresso);line-height:1.5">改期中 · 原定 {{ rescheduleLabel }}</div>
+              <div onClick="{{ abandonReschedule }}" style="font-size:11px;letter-spacing:.12em;color:var(--taupe);cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--clay);font-weight:400">放棄</div>
+            </div>
+          </sc-if>
+          <div style="padding:28px 22px 0">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--taupe)">Recovery massage</div>
+            <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:10px 0 8px">選擇時間</h1>
+            <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)">先揀日期及時段，下一步再選擇療程長度。</p>
+            <div style="margin-top:12px"><span onClick="{{ goPacks }}" style="font-size:12px;letter-spacing:.08em;color:var(--taupe);border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400;padding-bottom:2px">查看價目表</span></div>
+          </div>
+          <div style="padding:26px 22px 0;display:flex;align-items:baseline;justify-content:space-between">
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">{{ monthLabel }}</div>
+            <div style="font-size:11px;color:var(--fg3)">未來 14 日</div>
+          </div>
+          <div style="display:flex;gap:6px;overflow-x:auto;padding:14px 22px 4px;scrollbar-width:none">
+            <sc-for list="{{ days }}" as="d" hint-placeholder-count="7">
+              <div onClick="{{ d.pick }}" style="flex:none;width:48px;padding:12px 0 10px;border-radius:16px;text-align:center;cursor:pointer;background:{{ d.bg }};color:{{ d.fg }};transition:background .3s var(--ease)" style-active="transform:scale(.96)">
+                <div style="font-size:10px;font-weight:500;letter-spacing:.08em;opacity:.8">{{ d.wd }}</div>
+                <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;margin-top:4px;line-height:1">{{ d.d }}</div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="padding:16px 22px 0;display:flex;flex-direction:column;gap:22px">
+            <sc-for list="{{ periods }}" as="p" hint-placeholder-count="3">
+              <div>
+                <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3);margin-bottom:10px">{{ p.name }}</div>
+                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+                  <sc-for list="{{ p.slots }}" as="s" hint-placeholder-count="4">
+                    <div onClick="{{ s.pick }}" style="height:46px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:400;cursor:{{ s.cursor }};background:{{ s.bg }};color:{{ s.fg }};border:1px solid {{ s.border }};text-decoration:{{ s.deco }};opacity:{{ s.opacity }};transition:background .3s var(--ease),color .3s var(--ease)" style-active="transform:scale(.97)">{{ s.t }}</div>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="padding:34px 22px 0">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3)">價目表</div>
+            <div style="margin-top:12px;background:var(--ivory);border-radius:20px;border:1px solid var(--border);padding:16px 16px 6px">
+              <table style="width:100%;border-collapse:collapse">
+                <thead>
+                  <tr>
+                    <th scope="col" style="padding:0 0 10px;font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);white-space:nowrap;border-bottom:1px solid var(--border);text-align:left">療程</th>
+                    <th scope="col" style="padding:0 0 10px;font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);white-space:nowrap;border-bottom:1px solid var(--border);text-align:right;color:#9a5a42">首次</th>
+                    <th scope="col" style="padding:0 0 10px;font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);white-space:nowrap;border-bottom:1px solid var(--border);text-align:right">單次</th>
+                    <th scope="col" style="padding:0 0 10px;font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);white-space:nowrap;border-bottom:1px solid var(--border);text-align:right">5 次</th>
+                    <th scope="col" style="padding:0 0 10px;font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);white-space:nowrap;border-bottom:1px solid var(--border);text-align:right">10 次</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <sc-for list="{{ packRows }}" as="p" hint-placeholder-count="4">
+                    <tr>
+                      <th scope="row" style="padding:11px 0;font-size:13px;color:var(--espresso);border-bottom:1px solid {{ p.line }};white-space:nowrap;text-align:left;font-weight:400">{{ p.label }}<span style="display:block;font-size:11px;font-weight:300;color:var(--fg3);margin-top:1px">{{ p.area }}</span></th>
+                      <td style="padding:11px 0;font-size:13px;color:var(--espresso);border-bottom:1px solid {{ p.line }};white-space:nowrap;text-align:right;color:#9a5a42;font-weight:500">{{ p.first }}</td>
+                      <td style="padding:11px 0;font-size:13px;color:var(--espresso);border-bottom:1px solid {{ p.line }};white-space:nowrap;text-align:right">{{ p.single }}</td>
+                      <td style="padding:11px 0;font-size:13px;color:var(--espresso);border-bottom:1px solid {{ p.line }};white-space:nowrap;text-align:right"><span onClick="{{ p.buy5 }}" style="cursor:pointer;border-bottom:1px solid var(--clay);padding-bottom:1px">{{ p.e5 }}</span></td>
+                      <td style="padding:11px 0;font-size:13px;color:var(--espresso);border-bottom:1px solid {{ p.line }};white-space:nowrap;text-align:right;font-weight:400"><span onClick="{{ p.buy10 }}" style="cursor:pointer;border-bottom:1px solid var(--clay);padding-bottom:1px">{{ p.e10 }}</span></td>
+                    </tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+            <p style="margin:10px 2px 0;font-size:11px;line-height:1.7;color:var(--taupe)">5 次及 10 次為套票的每次價，點價錢可購買套票。<span onClick="{{ goPacks }}" style="border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400">查看套票總價</span></p>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <sc-if value="{{ hasSlot }}" hint-placeholder-val="{{ false }}">
+              <div style="text-align:center;font-size:12px;color:var(--fg2);margin-bottom:12px">{{ selDateLabel }} · {{ slot }}</div>
+            </sc-if>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ noSlot }}" on-click="{{ nextFromBook }}" hint-size="100%,52px">{{ bookCta }}</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 登入 -->
+      <sc-if value="{{ isLogin }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="登入" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease);position:relative">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ loginBack }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">登入</div>
+            <div style="width:44px"></div>
+          </div>
+          <div style="padding:36px 30px 0;text-align:center">
+            <img src="assets/logo-combo-black.png" alt="Senses Studio" style="height:34px;opacity:.9">
+            <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:28px 0 10px">登入以繼續</h1>
+            <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)"><sc-if value="{{ hasLoginBooking }}" hint-placeholder-val="{{ true }}"><span style="display:block"><span style="font-weight:500;color:var(--espresso)">{{ loginWhen }}</span>{{ loginRest }}</span></sc-if>{{ loginSub }}</p>
+          </div>
+          <div style="padding:34px 22px 0;display:flex;flex-direction:column;gap:14px">
+            <div onClick="{{ googleStart }}" style="height:52px;border-radius:999px;background:var(--ivory);border:1px solid var(--linen);display:flex;align-items:center;justify-content:center;gap:12px;cursor:pointer;font-size:13px;font-weight:500;letter-spacing:.1em;color:var(--espresso);box-shadow:var(--shadow-sm);transition:transform .2s var(--ease)" style-active="transform:scale(.98)">
+              <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path></svg>
+              以 Google 繼續
+            </div>
+            <div style="display:flex;align-items:center;gap:14px;padding:6px 0">
+              <div style="flex:1;height:1px;background:var(--linen)"></div>
+              <div style="font-size:11px;letter-spacing:.2em;color:var(--fg3)">或</div>
+              <div style="flex:1;height:1px;background:var(--linen)"></div>
+            </div>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="電話" type="tel" placeholder="+852" value="{{ loginPhone }}" on-change="{{ setLoginPhone }}" hint="我們會發送一次性驗證碼" hint-size="100%,100px"></x-import>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="secondary" full-width="{{ true }}" size="lg" disabled="{{ loginPhoneBad }}" on-click="{{ sendOtp }}" hint-size="100%,52px">發送驗證碼</x-import>
+          </div>
+          <p style="margin:22px 30px 0;font-size:11px;line-height:1.7;color:var(--fg3);text-align:center">繼續即代表你同意我們的服務條款及私隱政策。登入後此裝置會保持登入 90 日。</p>
+          <div style="flex:1;min-height:60px"></div>
+          <sc-if value="{{ googleSheet }}" hint-placeholder-val="{{ false }}">
+            <div onClick="{{ closeGoogle }}" style="position:absolute;inset:0;background:rgba(58,50,44,.35);z-index:5;animation:fadein .3s var(--ease)"></div>
+            <div style="position:sticky;bottom:0;z-index:6;background:var(--ivory);border-radius:28px 28px 0 0;padding:26px 24px 48px;box-shadow:var(--shadow-lg);animation:rise .45s var(--ease)">
+              <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3)">選擇帳戶</div>
+              <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--espresso);margin-top:8px">以 Google 繼續使用 Senses Studio</div>
+              <div style="margin-top:18px;display:flex;flex-direction:column">
+                <div onClick="{{ pickGoogle }}" style="display:flex;align-items:center;gap:14px;padding:14px 4px;border-bottom:1px solid var(--border);cursor:pointer" style-active="opacity:.7">
+                  <div style="width:38px;height:38px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500;flex:none">K</div>
+                  <div style="flex:1;min-width:0">
+                    <div style="font-size:14px;color:var(--espresso);font-weight:400">陳嘉欣</div>
+                    <div style="font-size:12px;color:var(--fg3);margin-top:2px">kayan.chan@gmail.com</div>
+                  </div>
+                </div>
+                <div onClick="{{ pickGoogle }}" style="display:flex;align-items:center;gap:14px;padding:14px 4px;cursor:pointer" style-active="opacity:.7">
+                  <div style="width:38px;height:38px;border-radius:50%;border:1px solid var(--linen);color:var(--taupe);display:flex;align-items:center;justify-content:center;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
+                  <div style="font-size:14px;color:var(--espresso);font-weight:400">使用其他帳戶</div>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <!-- 驗證碼 -->
+      <sc-if value="{{ isOtp }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="驗證碼" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ goLogin }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">驗證碼</div>
+            <div style="width:44px"></div>
+          </div>
+          <div style="padding:36px 22px 0">
+            <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:0 0 10px">輸入驗證碼</h1>
+            <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)">已發送 6 位數字驗證碼至 {{ loginPhone }}。</p>
+            <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:28px;position:relative">
+              <sc-for list="{{ otpBoxes }}" as="c" hint-placeholder-count="6">
+                <div style="height:58px;border-radius:14px;background:var(--ivory);border:1px solid {{ c.border }};display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:26px;color:var(--espresso);transition:border-color .3s">{{ c.ch }}</div>
+              </sc-for>
+              <input type="tel" inputmode="numeric" maxlength="6" value="{{ otp }}" onChange="{{ setOtp }}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;background:transparent;cursor:text">
+            </div>
+            <div style="margin-top:18px;font-size:12px;color:var(--fg3)">未收到？ <span onClick="{{ resendOtp }}" style="color:var(--taupe);border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400">重新發送</span></div>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ otpIncomplete }}" on-click="{{ verifyOtp }}" hint-size="100%,52px">驗證並繼續</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 2 · 療程長度 -->
+      <sc-if value="{{ isDuration }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="療程長度" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ goBook }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">療程長度</div>
+            <div style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--fg3)">2 / 4</div>
+          </div>
+          <div style="padding:24px 22px 0">
+            <div style="display:inline-flex;align-items:center;gap:8px;background:var(--sand);border-radius:999px;padding:8px 14px 8px 12px;font-size:12px;color:var(--espresso);font-weight:400;position:relative"><button type="button" aria-label="更改日期" onClick="{{ openCal }}" style="position:absolute;inset:0;border:0;padding:0;background:transparent;border-radius:999px;cursor:pointer"></button>
+              <svg width="15" height="15" viewBox="0 0 24 24" style="fill:none;stroke:var(--taupe);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+              {{ selDateLabel }} · {{ slot }}
+            </div>
+            <p style="margin:18px 0 0;font-size:13px;line-height:1.7;color:var(--fg2)">治療師由我們為你安排。{{ durationHint }}揀好療程長度後登入即可付款。</p>
+          </div>
+          <div style="padding:22px 22px 0;display:flex;flex-direction:column;gap:12px">
+            <sc-for list="{{ durations }}" as="o" hint-placeholder-count="4">
+              <div onClick="{{ o.pick }}" style="background:var(--ivory);border-radius:22px;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:{{ o.cursor }};opacity:{{ o.opacity }};border:1.5px solid {{ o.border }};box-shadow:var(--shadow-sm);transition:border-color .3s var(--ease)" style-active="transform:scale(.985)">
+                <div>
+                  <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:26px;color:var(--espresso);line-height:1.1">{{ o.label }}</div>
+                  <div style="font-size:12px;color:var(--fg3);margin-top:6px">{{ o.sub }}</div>
+                </div>
+                <div style="text-align:right;flex:none">
+                  <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:26px;color:var(--espresso);line-height:1.1">{{ o.priceLabel }}</div>
+                  <div style="font-size:11px;color:var(--fg3);margin-top:6px">{{ o.note }}<sc-if value="{{ o.hasWas }}" hint-placeholder-val="{{ true }}"><span> · 原價 </span><span style="text-decoration:line-through">{{ o.was }}</span></sc-if></div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="padding:16px 22px 0;text-align:center">
+            <span onClick="{{ goPacks }}" style="font-size:12px;letter-spacing:.08em;color:var(--taupe);border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400;padding-bottom:2px">查看價目表（單次／5 次／10 次套票）</span>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <sc-if value="{{ calOpen }}" hint-placeholder-val="{{ false }}">
+              <button type="button" aria-label="關閉日曆" onClick="{{ closeCal }}" style="position:absolute;left:0;right:0;bottom:0;height:900px;border:0;padding:0;background:rgba(58,50,44,.35);z-index:5;animation:fadein .3s var(--ease);cursor:default"></button>
+              <div style="position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--ivory);border-radius:28px 28px 0 0;padding:26px 22px 48px;box-shadow:var(--shadow-lg);animation:rise .45s var(--ease)">
+                <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe)">更改日期</div>
+                <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--espresso);margin-top:8px">{{ calRange }}</div>
+                <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:18px;text-align:center">
+                  <sc-for list="{{ calHead }}" as="h" hint-placeholder-count="7">
+                    <div style="font-size:10px;font-weight:500;letter-spacing:.08em;color:var(--taupe);padding-bottom:6px">{{ h.wd }}</div>
+                  </sc-for>
+                  <sc-for list="{{ calCells }}" as="c" hint-placeholder-count="14">
+                    <button type="button" onClick="{{ c.pick }}" style="height:44px;border:0;padding:0;border-radius:14px;background:{{ c.bg }};color:{{ c.fg }};opacity:{{ c.opacity }};cursor:{{ c.cursor }};font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;line-height:1;transition:background .3s var(--ease)">{{ c.d }}</button>
+                  </sc-for>
+                </div>
+                <p style="margin:16px 0 0;font-size:12px;line-height:1.7;color:var(--fg2)">可預約未來 14 日。如 {{ slot }} 在新日期已滿，會返回選擇時間。</p>
+              </div>
+            </sc-if>
+            <sc-if value="{{ hasDur }}" hint-placeholder-val="{{ false }}">
+              <div style="text-align:center;font-size:12px;color:var(--fg2);margin-bottom:12px">{{ slot }} – {{ endTime }} · {{ durLabel }}</div>
+            </sc-if>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ noDur }}" on-click="{{ goDetails }}" hint-size="100%,52px">下一步</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 價目表 -->
+      <sc-if value="{{ isPacks }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="價目表" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ packsBack }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">價目表</div>
+            <div style="width:44px"></div>
+          </div>
+          <div style="padding:24px 22px 0">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--taupe)">Recovery massage</div>
+            <p style="margin:10px 0 0;font-size:13px;line-height:1.7;color:var(--fg2)">每個療程長度的首次體驗價、單次、5 次及 10 次套票價錢。點套票價錢可直接購買。</p>
+          </div>
+          <div style="padding:20px 22px 0;display:flex;flex-direction:column;gap:12px">
+            <sc-for list="{{ packRows }}" as="p" hint-placeholder-count="4">
+              <div style="background:var(--ivory);border-radius:22px;padding:18px 20px;box-shadow:var(--shadow-sm)">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                  <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--espresso);line-height:1.1">{{ p.label }} · {{ p.area }}</div>
+                </div>
+                <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                    <div style="font-size:13px;color:var(--espresso);font-weight:400">首次體驗價</div>
+                    <div style="text-align:right"><span style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">{{ p.first }}</span></div>
+                  </div>
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                    <div style="font-size:13px;color:var(--espresso);font-weight:400">單次</div>
+                    <div style="text-align:right"><span style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">{{ p.single }}</span></div>
+                  </div>
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                    <div style="font-size:13px;color:var(--espresso);font-weight:400">5 次套票</div>
+                    <div style="text-align:right"><span onClick="{{ p.buy5 }}" style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso);cursor:pointer;border-bottom:1px solid var(--clay);padding-bottom:1px">{{ p.p5 }}</span><span style="font-size:11px;color:var(--fg3);margin-left:8px">{{ p.each5 }}</span></div>
+                  </div>
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                    <div style="font-size:13px;color:var(--espresso);font-weight:400">10 次套票</div>
+                    <div style="text-align:right"><span onClick="{{ p.buy10 }}" style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso);cursor:pointer;border-bottom:1px solid var(--clay);padding-bottom:1px">{{ p.p10 }}</span><span style="font-size:11px;color:var(--fg3);margin-left:8px">{{ p.each10 }}</span></div>
+                  </div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="flex:1;min-height:44px"></div>
+        </div>
+      </sc-if>
+
+      <!-- 3 · 你的資料 -->
+      <sc-if value="{{ isDetails }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="你的資料" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ goDuration }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">你的資料</div>
+            <div style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--fg3)">3 / 4</div>
+          </div>
+          <div style="padding:26px 22px 0">
+            <sc-if value="{{ hasUser }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--sand);border-radius:16px;padding:12px 16px;margin-bottom:18px">
+                <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                  <div style="width:32px;height:32px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex:none">{{ userInitial }}</div>
+                  <div style="min-width:0">
+                    <div style="font-size:12px;color:var(--espresso);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ userLine1 }}</div>
+                    <div style="font-size:11px;color:var(--fg3);margin-top:1px">{{ userLine2 }}</div>
+                  </div>
+                </div>
+                <div onClick="{{ signOut }}" style="font-size:11px;letter-spacing:.12em;color:var(--taupe);cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--clay);font-weight:400">登出</div>
+              </div>
+            </sc-if>
+            <p style="margin:0 0 22px;font-size:13px;line-height:1.7;color:var(--fg2)">{{ detailsSub }}</p>
+            <div style="display:flex;flex-direction:column;gap:18px">
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="姓名" placeholder="你的稱呼" value="{{ name }}" on-change="{{ setName }}" hint-size="100%,78px"></x-import>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="電話（必填）" type="tel" placeholder="+852" value="{{ phone }}" on-change="{{ setPhone }}" hint="確認訊息及預約提醒會經 WhatsApp 發送" hint-size="100%,100px"></x-import>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="電郵（必填）" type="email" placeholder="name@example.com" value="{{ email }}" on-change="{{ setEmail }}" hint-size="100%,78px"></x-import>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" as="textarea" label="健康及注意事項（選填）" placeholder="例如懷孕、舊患、皮膚敏感，或想特別加強的位置" value="{{ notes }}" on-change="{{ setNotes }}" hint-size="100%,150px"></x-import>
+            </div>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ detailsIncomplete }}" on-click="{{ goPay }}" hint-size="100%,52px">前往付款</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 4 · 確認及付款 -->
+      <sc-if value="{{ isPay }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="確認及付款" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ payBack }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">確認及付款</div>
+            <div style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--fg3)">{{ payStep }}</div>
+          </div>
+          <div style="padding:22px 22px 0">
+            <div style="background:var(--ivory);border-radius:24px;padding:22px 22px 18px;box-shadow:var(--shadow-md)">
+              <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--taupe)">Recovery massage</div>
+              <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:26px;color:var(--espresso);margin-top:8px;line-height:1.15">{{ payTitle }}</div>
+              <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;font-size:13px">
+                <sc-if value="{{ notPackBuy }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">日期</span><span style="color:var(--espresso);font-weight:400">{{ selDateLabel }}</span></div>
+                <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">時間</span><span style="color:var(--espresso);font-weight:400">{{ slot }} – {{ endTime }}</span></div>
+                </sc-if>
+                <sc-if value="{{ isPackBuy }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">套票</span><span style="color:var(--espresso);font-weight:400">{{ packBuyKind }}</span></div>
+                <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">每次</span><span style="color:var(--espresso);font-weight:400">{{ packBuyEach }}</span></div>
+                </sc-if>
+                <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">聯絡</span><span style="color:var(--espresso);font-weight:400;text-align:right">{{ name }} · {{ phone }}</span></div>
+              </div>
+              <sc-if value="{{ promoOn }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-top:10px"><span style="color:var(--fg3)">Promo Code {{ promoCode }}</span><span style="color:#5f6650;font-weight:400">−$50</span></div>
+              </sc-if>
+              <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;display:flex;justify-content:space-between;align-items:baseline">
+                <div style="font-size:12px;color:var(--fg2)">{{ priceKind }}</div>
+                <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:26px;color:var(--espresso)">{{ totalLabel }}</div>
+              </div>
+            </div>
+            <sc-if value="{{ notPackBuy }}" hint-placeholder-val="{{ true }}">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3);margin-top:28px">PROMO CODE</div>
+            <div style="margin-top:12px;display:flex;gap:8px;align-items:stretch">
+              <div style="flex:1;min-width:0"><x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" placeholder="輸入 Promo Code" value="{{ promo }}" on-change="{{ setPromo }}" hint-size="100%,50px"></x-import></div>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="secondary" size="sm" on-click="{{ applyPromo }}" hint-size="auto,50px">套用</x-import>
+            </div>
+            <sc-if value="{{ promoOn }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:#5f6650">
+                <span>已套用 {{ promoCode }} · 減 $50</span>
+                <div onClick="{{ removePromo }}" style="font-size:11px;letter-spacing:.12em;color:var(--taupe);cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--clay);font-weight:400">移除</div>
+              </div>
+            </sc-if>
+            </sc-if>
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3);margin-top:28px">付款方式</div>
+            <div style="margin-top:12px;background:var(--ivory);border-radius:20px;overflow:hidden;border:1px solid var(--border)">
+              <sc-for list="{{ payMethods }}" as="m" hint-placeholder-count="4">
+                <div onClick="{{ m.pick }}" style="display:flex;align-items:center;gap:14px;padding:15px 18px;cursor:pointer;border-bottom:1px solid {{ m.line }}">
+                  <div style="width:18px;height:18px;border-radius:50%;border:1.5px solid var(--taupe);display:flex;align-items:center;justify-content:center;flex:none"><div style="width:10px;height:10px;border-radius:50%;background:var(--taupe);opacity:{{ m.dot }};transition:opacity .3s"></div></div>
+                  <div style="flex:1;font-size:14px;color:var(--espresso);font-weight:400">{{ m.label }}</div>
+                  <div style="font-size:11px;color:var(--fg3)">{{ m.meta }}</div>
+                </div>
+              </sc-for>
+            </div>
+            <sc-if value="{{ isCard }}" hint-placeholder-val="{{ true }}">
+              <div style="margin-top:14px;display:flex;flex-direction:column;gap:12px">
+                <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" placeholder="卡號" inputmode="numeric" hint-size="100%,50px"></x-import>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                  <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" placeholder="MM / YY" inputmode="numeric" hint-size="100%,50px"></x-import>
+                  <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" placeholder="CVC" inputmode="numeric" hint-size="100%,50px"></x-import>
+                </div>
+                <div onClick="{{ toggleRemember }}" style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:4px 2px">
+                  <div style="width:20px;height:20px;border-radius:6px;border:1.5px solid var(--taupe);background:{{ rememberBg }};color:var(--ivory);display:flex;align-items:center;justify-content:center;flex:none;transition:background .3s">
+                    <svg width="14" height="14" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></svg>
+                  </div>
+                  <div style="font-size:13px;color:var(--espresso)">記住此卡，下次一按付款</div>
+                </div>
+              </div>
+            </sc-if>
+            <div style="margin-top:16px;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--fg3)">
+              <svg width="13" height="13" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <span>由 Stripe 安全處理，我們不會儲存你的卡號。</span>
+            </div>
+            <sc-if value="{{ notPackBuy }}" hint-placeholder-val="{{ true }}">
+            <div style="margin-top:28px;font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3)">預約條款</div>
+            <div style="margin-top:12px;background:var(--ivory);border-radius:20px;border:1px solid var(--border);padding:16px 18px">
+              <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.7;color:var(--espresso)">
+                <div style="display:flex;gap:10px"><span style="flex:none;color:var(--fg3)">1.</span><span>預約時間 12 小時內不能取消，只可更改至當日其他療程時段，或同址的瑜伽／普拉提課。</span></div>
+                <div style="display:flex;gap:10px"><span style="flex:none;color:var(--fg3)">2.</span><span>請盡量提早 10 分鐘到達。</span></div>
+                <div style="display:flex;gap:10px"><span style="flex:none;color:var(--fg3)">3.</span><span>治療師由我們安排。</span></div>
+              </div>
+              <div onClick="{{ toggleTerms }}" style="display:flex;align-items:center;gap:12px;cursor:pointer;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+                <div style="width:20px;height:20px;box-sizing:border-box;border-radius:6px;border:1.5px solid var(--taupe);background:{{ termsBg }};color:var(--ivory);display:flex;align-items:center;justify-content:center;flex:none;transition:background .3s">
+                  <svg width="14" height="14" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></svg>
+                </div>
+                <div style="font-size:13px;color:var(--espresso);font-weight:400">我已閱讀並同意以上預約條款</div>
+              </div>
+            </div>
+            </sc-if>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ termsMissing }}" on-click="{{ confirmPay }}" hint-size="100%,52px">{{ payCta }}</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 5 · 預約已確認 -->
+      <sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="預約已確認" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:120px 30px 0;text-align:center;position:relative">
+            <img src="assets/submark-brown-trim.png" alt="" style="position:absolute;left:50%;top:40px;height:220px;transform:translateX(-50%);opacity:.07;pointer-events:none">
+            <div style="width:56px;height:56px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto;position:relative">
+              <svg width="24" height="24" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></svg>
+            </div>
+            <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:24px 0 10px;position:relative">預約已確認</h1>
+            <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2);position:relative">多謝你，{{ name }}。我們會在預約前一天經 WhatsApp 提醒你。</p>
+          </div>
+          <div style="margin:30px 22px 0;background:var(--ivory);border-radius:24px;padding:20px 22px;border:1px solid var(--border);display:flex;flex-direction:column;gap:10px;font-size:13px">
+            <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">預約編號</span><span style="color:var(--espresso);font-weight:400;letter-spacing:.06em">{{ ref }}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">療程</span><span style="color:var(--espresso);font-weight:400">{{ durLabel }} · {{ durArea }}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">日期</span><span style="color:var(--espresso);font-weight:400">{{ selDateLabel }}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">時間</span><span style="color:var(--espresso);font-weight:400">{{ slot }} – {{ endTime }}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--fg3)">已付</span><span style="color:var(--espresso);font-weight:400">{{ totalLabel }} · {{ payLabel }}</span></div>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="padding:22px 22px 44px;display:flex;flex-direction:column;gap:6px">
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="secondary" full-width="{{ true }}" size="lg" on-click="{{ addCalendar }}" hint-size="100%,52px">加入日曆</x-import>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="ghost" full-width="{{ true }}" on-click="{{ goMine }}" hint-size="100%,48px">查看我的預約</x-import>
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="ghost" full-width="{{ true }}" on-click="{{ bookAgain }}" hint-size="100%,48px">再次預約</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 我的資料 -->
+      <sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="我的資料" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ profileBack }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">我的資料</div>
+            <div onClick="{{ signOut }}" style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--taupe);cursor:pointer;font-weight:400">登出</div>
+          </div>
+          <div style="margin:18px 22px 0;display:flex;background:var(--sand);border-radius:999px;padding:4px">
+            <div onClick="{{ goMine }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabMineBg }};color:{{ tabMineFg }};font-weight:{{ tabMineW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">我的預約</div>
+            <div onClick="{{ goHistory }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabHistBg }};color:{{ tabHistFg }};font-weight:{{ tabHistW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">套票及紀錄</div>
+            <div onClick="{{ goProfile }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabProfBg }};color:{{ tabProfFg }};font-weight:{{ tabProfW }};transition:background .3s var(--ease)">我的資料</div>
+          </div>
+          <div style="padding:22px 22px 0">
+            <div style="display:flex;align-items:center;gap:10px;background:var(--sand);border-radius:16px;padding:12px 16px;margin-bottom:18px">
+              <div style="width:32px;height:32px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex:none">{{ userInitial }}</div>
+              <div style="min-width:0">
+                <div style="font-size:12px;color:var(--espresso);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ userLine1 }}</div>
+                <div style="font-size:11px;color:var(--fg3);margin-top:1px">{{ userLine2 }}</div>
+              </div>
+            </div>
+            <p style="margin:0 0 22px;font-size:13px;line-height:1.7;color:var(--fg2)">{{ profileSub }}</p>
+            <div style="display:flex;flex-direction:column;gap:18px">
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="姓名" placeholder="你的稱呼" value="{{ name }}" on-change="{{ setName }}" hint-size="100%,78px"></x-import>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="電話（必填）" type="tel" placeholder="+852" value="{{ phone }}" on-change="{{ setPhone }}" hint="確認訊息及預約提醒會經 WhatsApp 發送" hint-size="100%,100px"></x-import>
+              <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="電郵（必填）" type="email" placeholder="name@example.com" value="{{ email }}" on-change="{{ setEmail }}" hint-size="100%,78px"></x-import>
+            </div>
+          </div>
+          <div style="flex:1;min-height:24px"></div>
+          <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
+            <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" disabled="{{ profileIncomplete }}" on-click="{{ saveProfile }}" hint-size="100%,52px">儲存</x-import>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 套票及購買紀錄 -->
+      <sc-if value="{{ isHistory }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="套票及購買紀錄" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease)">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ goBookFresh }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">套票及紀錄</div>
+            <div onClick="{{ signOut }}" style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--taupe);cursor:pointer;font-weight:400">登出</div>
+          </div>
+          <div style="margin:18px 22px 0;display:flex;background:var(--sand);border-radius:999px;padding:4px">
+            <div onClick="{{ goMine }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabMineBg }};color:{{ tabMineFg }};font-weight:{{ tabMineW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">我的預約</div>
+            <div onClick="{{ goHistory }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabHistBg }};color:{{ tabHistFg }};font-weight:{{ tabHistW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">套票及紀錄</div>
+            <div onClick="{{ goProfile }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabProfBg }};color:{{ tabProfFg }};font-weight:{{ tabProfW }};transition:background .3s var(--ease)">我的資料</div>
+          </div>
+          <div style="padding:26px 22px 0">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3)">我的套票</div>
+            <sc-if value="{{ hasPack }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:12px;border-radius:24px;background:var(--espresso);color:var(--cream);padding:22px 22px 20px;position:relative;overflow:hidden">
+                <img src="assets/submark-brown-trim.png" alt="" style="position:absolute;right:-14px;top:-8px;height:120px;filter:brightness(0) invert(1);opacity:.12">
+                <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--blush)">60 分鐘 · 全身 · 5 次套票</div>
+                <div style="display:flex;align-items:baseline;gap:8px;margin-top:10px">
+                  <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:38px;line-height:1">{{ credits }}</div>
+                  <div style="font-size:12px;opacity:.85">次餘額 · 共 5 次</div>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:14px">
+                  <sc-for list="{{ packDots }}" as="d" hint-placeholder-count="5">
+                    <div style="flex:1;height:6px;border-radius:999px;background:var(--cream);opacity:{{ d.op }}"></div>
+                  </sc-for>
+                </div>
+                <div style="font-size:12px;opacity:.75;margin-top:12px;line-height:1.6">已用 {{ packUsed }} 次 · 有效期至 {{ packExpiry }}</div>
+              </div>
+            </sc-if>
+            <sc-for list="{{ ownedPackCards }}" as="k" hint-placeholder-count="1">
+              <div style="margin-top:12px;border-radius:24px;background:var(--espresso);color:var(--cream);padding:22px 22px 20px">
+                <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--blush)">{{ k.title }}</div>
+                <div style="display:flex;align-items:baseline;gap:8px;margin-top:10px">
+                  <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:38px;line-height:1">{{ k.n }}</div>
+                  <div style="font-size:12px;opacity:.85">次餘額 · 共 {{ k.n }} 次</div>
+                </div>
+                <div style="font-size:12px;opacity:.75;margin-top:12px;line-height:1.6">購買日期 {{ k.when }} · 有效期 [待定]</div>
+              </div>
+            </sc-for>
+            <sc-if value="{{ noPack }}" hint-placeholder-val="{{ false }}">
+              <p style="margin:14px 0 0;font-size:13px;color:var(--fg2);line-height:1.7">暫時未有套票。<span onClick="{{ goPacks }}" style="color:var(--taupe);border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400">查看套票價目</span></p>
+            </sc-if>
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3);margin-top:32px">購買紀錄</div>
+            <div style="margin-top:4px">
+              <sc-for list="{{ purchases }}" as="r" hint-placeholder-count="3">
+                <div style="display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--border)">
+                  <div style="flex:1;min-width:0">
+                    <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:16px;color:var(--espresso);line-height:1.25">{{ r.title }}</div>
+                    <div style="font-size:12px;color:var(--fg3);margin-top:4px">{{ r.when }} · {{ r.ref }}</div>
+                  </div>
+                  <div style="text-align:right;flex:none">
+                    <div style="font-size:13px;color:var(--espresso);font-weight:400">{{ r.amount }}</div>
+                    <div style="font-size:11px;color:var(--fg3);margin-top:4px">{{ r.method }}</div>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          <div style="flex:1;min-height:60px"></div>
+        </div>
+      </sc-if>
+
+      <!-- 我的預約 -->
+      <sc-if value="{{ isMine }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="我的預約" style="display:flex;flex-direction:column;flex:1;animation:rise .45s var(--ease);position:relative">
+          <div style="padding:60px 12px 0;display:flex;align-items:center;justify-content:space-between">
+            <div onClick="{{ goBookFresh }}" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--taupe)"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></div>
+            <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso)">我的預約</div>
+            <div onClick="{{ signOut }}" style="width:44px;text-align:center;font-size:11px;letter-spacing:.1em;color:var(--taupe);cursor:pointer;font-weight:400">登出</div>
+          </div>
+          <div style="margin:18px 22px 0;display:flex;background:var(--sand);border-radius:999px;padding:4px">
+            <div onClick="{{ goMine }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabMineBg }};color:{{ tabMineFg }};font-weight:{{ tabMineW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">我的預約</div>
+            <div onClick="{{ goHistory }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabHistBg }};color:{{ tabHistFg }};font-weight:{{ tabHistW }};opacity:{{ tabMineOp }};transition:background .3s var(--ease)">套票及紀錄</div>
+            <div onClick="{{ goProfile }}" style="flex:1;text-align:center;padding:10px 0;border-radius:999px;font-size:12px;letter-spacing:.1em;cursor:pointer;background:{{ tabProfBg }};color:{{ tabProfFg }};font-weight:{{ tabProfW }};transition:background .3s var(--ease)">我的資料</div>
+          </div>
+          <sc-if value="{{ hasPack }}" hint-placeholder-val="{{ false }}">
+            <div style="margin:22px 22px 0;border-radius:24px;background:var(--espresso);color:var(--cream);padding:22px 22px 20px;position:relative;overflow:hidden">
+              <img src="assets/submark-brown-trim.png" alt="" style="position:absolute;right:-14px;top:-8px;height:120px;filter:brightness(0) invert(1);opacity:.12">
+              <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--blush)">Recovery · 5-session pack</div>
+              <div style="display:flex;align-items:baseline;gap:8px;margin-top:10px">
+                <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:38px;line-height:1">{{ credits }}</div>
+                <div style="font-size:12px;opacity:.85">次餘額</div>
+              </div>
+              <div style="font-size:12px;opacity:.75;margin-top:8px;line-height:1.6">有效期至 {{ packExpiry }} · 付款時選「套票扣減」</div>
+            </div>
+          </sc-if>
+          <div style="padding:26px 22px 0">
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3)">即將到來</div>
+            <sc-if value="{{ noUpcoming }}" hint-placeholder-val="{{ false }}">
+              <p style="margin:14px 0 0;font-size:13px;color:var(--fg2);line-height:1.7">暫時未有預約。</p>
+            </sc-if>
+            <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
+              <sc-for list="{{ upcoming }}" as="b" hint-placeholder-count="1">
+                <div style="background:var(--ivory);border-radius:22px;padding:18px 20px;box-shadow:var(--shadow-sm)">
+                  <div style="display:flex;gap:16px;align-items:center">
+                    <div style="width:52px;text-align:center;flex:none">
+                      <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:32px;color:var(--espresso);line-height:1">{{ b.day }}</div>
+                      <div style="font-size:10px;letter-spacing:.1em;color:var(--fg3);margin-top:4px">{{ b.month }}</div>
+                    </div>
+                    <div style="flex:1;min-width:0">
+                      <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:20px;color:var(--espresso);line-height:1.15">{{ b.title }}</div>
+                      <div style="font-size:12px;color:var(--fg3);margin-top:5px">{{ b.wd }} · {{ b.time }} – {{ b.end }}</div>
+                    </div>
+                    <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Badge" tone="sage" dot="{{ true }}" hint-size="auto,24px">已確認</x-import>
+                  </div>
+                  <div style="display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+                    <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="secondary" size="sm" on-click="{{ b.reschedule }}" hint-size="auto,38px">改期</x-import>
+                    <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="ghost" size="sm" on-click="{{ b.cancel }}" hint-size="auto,38px">取消</x-import>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--fg3);margin-top:32px">過往</div>
+            <div style="margin-top:4px">
+              <sc-for list="{{ past }}" as="b" hint-placeholder-count="2">
+                <div style="display:flex;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--border)">
+                  <div style="width:52px;text-align:center;flex:none">
+                    <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--fg2);line-height:1">{{ b.day }}</div>
+                    <div style="font-size:10px;letter-spacing:.1em;color:var(--fg3);margin-top:3px">{{ b.month }}</div>
+                  </div>
+                  <div style="flex:1;min-width:0">
+                    <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:16px;color:var(--espresso)">{{ b.title }}</div>
+                    <div style="font-size:12px;color:var(--fg3);margin-top:3px">{{ b.wd }} · {{ b.time }}</div>
+                  </div>
+                  <div onClick="{{ b.rebook }}" style="font-size:11px;letter-spacing:.12em;color:var(--taupe);border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400;white-space:nowrap">再次預約</div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          <div style="flex:1;min-height:60px"></div>
+          <sc-if value="{{ cancelOpen }}" hint-placeholder-val="{{ false }}">
+            <div onClick="{{ closeCancel }}" style="position:absolute;inset:0;background:rgba(58,50,44,.35);z-index:5;animation:fadein .3s var(--ease)"></div>
+            <div style="position:sticky;bottom:0;z-index:6;background:var(--ivory);border-radius:28px 28px 0 0;padding:28px 24px 48px;box-shadow:var(--shadow-lg);animation:rise .45s var(--ease)">
+              <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--espresso)">取消這個預約？</div>
+              <p style="margin:10px 0 0;font-size:13px;line-height:1.7;color:var(--fg2)">{{ cancelTargetLabel }}。預約時間 12 小時前可免費取消；12 小時內不能取消，只可改期。</p>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:22px">
+                <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" full-width="{{ true }}" size="lg" on-click="{{ closeCancel }}" hint-size="100%,52px">保留預約</x-import>
+                <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="ghost" full-width="{{ true }}" on-click="{{ confirmCancel }}" hint-size="100%,48px">確認取消</x-import>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+    </div>
+  </x-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;newClient&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;客人狀態&quot;},&quot;hasPack&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;客人狀態&quot;},&quot;signedIn&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;客人狀態&quot;},&quot;hasSavedCard&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;客人狀態&quot;},&quot;startScreen&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;book&quot;,&quot;options&quot;:[&quot;book&quot;,&quot;duration&quot;,&quot;login&quot;,&quot;otp&quot;,&quot;details&quot;,&quot;pay&quot;,&quot;done&quot;,&quot;mine&quot;,&quot;profile&quot;,&quot;packs&quot;,&quot;history&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;預覽&quot;}}">
+const DUR = [
+  { id: 30, mins: 30, label: '30 分鐘', area: '肩頸', first: 250, single: 280, pack5: 1225, pack10: 2150 },
+  { id: 45, mins: 45, label: '45 分鐘', area: '肩頸', first: 350, single: 380, pack5: 1650, pack10: 2900 },
+  { id: 60, mins: 60, label: '60 分鐘', area: '全身', first: 600, single: 650, pack5: 2825, pack10: 5000 },
+  { id: 90, mins: 90, label: '90 分鐘', area: '全身', first: 800, single: 850, pack5: 3700, pack10: 6550 },
+];
+const OPEN = 660, CLOSE = 1200, STEP = 30;
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const pad = n => String(n).padStart(2, '0');
+const mToT = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+const tToM = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const dKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); x.setHours(0, 0, 0, 0); return x; };
+const dLabel = d => (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）';
+const TODAY = addDays(new Date(), 0);
+const NOW_MIN = new Date().getHours() * 60 + new Date().getMinutes();
+const PACK_TOTAL = 5;
+const GOOGLE_USER = { provider: 'google', name: '陳嘉欣', email: 'kayan.chan@gmail.com', phone: '' };
+
+class Component extends DCLogic {
+  state = {
+    screen: (this.props && this.props.startScreen) || 'book',
+    dateIdx: NOW_MIN < 1020 ? 0 : 1,
+    slot: null, dur: null, name: '', phone: '', email: (this.props && this.props.signedIn) ? GOOGLE_USER.email : '', notes: '', pay: null,
+    rescheduleId: null, cancelId: null, toast: '', doneRef: '', donePay: '', creditsUsed: 0,
+    user: (this.props && this.props.signedIn) ? { ...GOOGLE_USER, phone: '+852 9123 4567' } : null,
+    afterLogin: 'details', profileForced: false, calOpen: false, loginPhone: '', otp: '', googleSheet: false, rememberCard: true, savedCard: null, promo: '', promoApplied: '', termsOk: false, buyPack: null, ownedPacks: [], payFrom: 'packs',
+    bookings: [
+      { id: 'SS-2391', date: addDays(TODAY, 5), time: '14:30', dur: 60, status: 'upcoming', bought: addDays(TODAY, -2) },
+      { id: 'SS-2210', date: addDays(TODAY, -19), time: '11:00', dur: 30, status: 'past', bought: addDays(TODAY, -21) },
+      { id: 'SS-2144', date: addDays(TODAY, -47), time: '18:30', dur: 60, status: 'past', bought: addDays(TODAY, -50), firstVisit: true },
+    ],
+  };
+  componentDidUpdate(prev) {
+    const sc = this.props.startScreen;
+    if (sc && sc !== prev.startScreen && sc !== this.state.screen) this.jump(sc);
+    if (this.props.signedIn !== prev.signedIn) {
+      if (this.props.signedIn) { const u = { ...GOOGLE_USER, phone: '+852 9123 4567' }; this.setState({ user: u, name: u.name, phone: u.phone, email: u.email }); }
+      else this.setState({ user: null, name: '', phone: '', email: '' });
+    }
+  }
+  jump(screen) {
+    const s = this.state, fill = {};
+    const needsUser = !['book', 'duration', 'login', 'otp', 'packs'].includes(screen);
+    if (screen !== 'book') {
+      if (!s.slot && !['mine', 'profile', 'history'].includes(screen)) fill.slot = '14:30';
+      if (screen === 'otp' && !s.loginPhone) fill.loginPhone = '+852 9123 4567';
+      if (needsUser && !s.user) { fill.user = { ...GOOGLE_USER, phone: '+852 9123 4567' }; fill.name = fill.user.name; fill.phone = fill.user.phone; fill.email = fill.user.email; }
+      if (!s.dur && !['mine', 'profile', 'history'].includes(screen)) fill.dur = 60;
+      if (screen === 'done' && !s.doneRef) { fill.doneRef = 'SS-2412'; fill.donePay = '信用卡'; }
+    }
+    this.setState({ ...fill, screen, rescheduleId: null, cancelId: null, googleSheet: false, buyPack: null });
+  }
+  buyPack(dur, n) {
+    const s = this.state, o = DUR.find(x => x.id === dur);
+    if (!(n === 5 ? o.pack5 : o.pack10)) return;
+    const next = { buyPack: { dur, n }, pay: null, payFrom: s.screen };
+    this.setState(s.user ? { ...next, screen: 'pay' } : { ...next, screen: 'login', afterLogin: 'pay' });
+  }
+  login(user) {
+    const s = this.state;
+    const phone = user.phone || s.phone, email = user.email || s.email;
+    const ok = phone.replace(/\D/g, '').length >= 8 && /^\S+@\S+\.\S+$/.test(email.trim());
+    const forced = s.afterLogin === 'mine' && !ok;
+    this.setState({ user, name: user.name || s.name, phone, email, googleSheet: false, otp: '', screen: forced ? 'profile' : s.afterLogin, profileForced: forced });
+  }
+  flash(msg) {
+    clearTimeout(this._t);
+    this.setState({ toast: msg });
+    this._t = setTimeout(() => this.setState({ toast: '' }), 2800);
+  }
+  renderVals() {
+    const s = this.state, p = this.props;
+    const newClient = p.newClient ?? true;
+    const hasPack = p.hasPack ?? false;
+    const credits = Math.max(0, 3 - s.creditsUsed);
+    const selDate = addDays(TODAY, s.dateIdx), selKey = dKey(selDate);
+    const resBooking = s.rescheduleId ? s.bookings.find(b => b.id === s.rescheduleId) : null;
+    const resDur = resBooking ? DUR.find(o => o.id === resBooking.dur) : null;
+    const needMins = resDur ? resDur.mins : 30;
+
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const d = addDays(TODAY, i), on = i === s.dateIdx;
+      return { d: d.getDate(), wd: i === 0 ? '今日' : '週' + WD[d.getDay()], bg: on ? 'var(--taupe)' : 'transparent', fg: on ? 'var(--ivory)' : 'var(--espresso)', pick: () => this.setState({ dateIdx: i, slot: null }) };
+    });
+    const periods = [['上午', OPEN, 720], ['下午', 720, 1080], ['晚上', 1080, CLOSE]].map(([name, a, b]) => {
+      const slots = [];
+      for (let m = a; m < b; m += STEP) {
+        const t = mToT(m);
+        const booked = hash(selKey + t) % 4 === 0;
+        const past = s.dateIdx === 0 && m <= NOW_MIN;
+        const off = booked || past || m + needMins > CLOSE;
+        const on = s.slot === t;
+        slots.push({ t, cursor: off ? 'default' : 'pointer', bg: on ? 'var(--taupe)' : 'var(--ivory)', fg: on ? 'var(--ivory)' : off ? 'var(--fg3)' : 'var(--espresso)', border: on ? 'var(--taupe)' : off ? 'transparent' : 'var(--linen)', deco: booked ? 'line-through' : 'none', opacity: off ? '.45' : '1', pick: off ? null : () => this.setState({ slot: t }) });
+      }
+      return { name, slots };
+    }).filter(g => g.slots.length);
+
+    const slotM = s.slot ? tToM(s.slot) : null;
+    const durations = DUR.map(o => {
+      const fit = slotM === null || slotM + o.mins <= CLOSE, on = s.dur === o.id;
+      return { label: o.label, sub: fit ? o.area : o.area + ' · 此時段時間不足', priceLabel: '$' + (newClient ? o.first : o.single), note: newClient ? '首次體驗價' : '單次', hasWas: newClient, was: '$' + o.single, cursor: fit ? 'pointer' : 'default', opacity: fit ? '1' : '.45', border: on ? 'var(--taupe)' : 'transparent', pick: fit ? () => this.setState({ dur: o.id }) : null };
+    });
+    const dur = DUR.find(o => o.id === s.dur);
+    const price = dur ? (newClient ? dur.first : dur.single) : 0;
+    const endTime = dur && slotM !== null ? mToT(slotM + dur.mins) : '';
+    const saved = s.savedCard || (p.hasSavedCard ? { brand: 'Visa', last4: '4242' } : null);
+    const bp = s.buyPack, bpDur = bp ? DUR.find(o => o.id === bp.dur) : null;
+    const bpTotal = bp ? (bp.n === 5 ? bpDur.pack5 : bpDur.pack10) : 0;
+    const money = n => '$' + n.toLocaleString('en-US');
+    const pay = s.pay || (!bp && hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
+    const usePack = !bp && hasPack && pay === 'pack' && credits > 0;
+    const promoOn = !bp && !!s.promoApplied && !usePack && price > 0;
+    const total = bp ? bpTotal : usePack ? 0 : price - (promoOn ? 50 : 0);
+    const methods = [
+      ...(hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
+      ...(saved ? [{ id: 'saved', label: saved.brand + ' •••• ' + saved.last4, meta: '已儲存' }] : []),
+      { id: 'card', label: saved ? '使用其他卡' : '信用卡', meta: 'Visa · Mastercard' },
+      { id: 'apple', label: 'Apple Pay', meta: '' },
+      { id: 'alipay', label: 'Alipay HK', meta: '' },
+    ];
+    const payMethods = methods.map((m, i) => ({ ...m, dot: pay === m.id ? '1' : '0', line: i === methods.length - 1 ? 'transparent' : 'var(--linen)', pick: () => this.setState({ pay: m.id }) }));
+    const payLabel = pay === 'card' ? 'Visa •••• 4242' : methods.find(m => m.id === pay).label;
+    const payCta = usePack ? '確認預約' : pay === 'saved' ? '一按付款 ' + money(total) : pay === 'apple' ? 'Apple Pay 付款 ' + money(total) : '確認付款 ' + money(total);
+
+    const fmt = b => {
+      const o = DUR.find(x => x.id === b.dur);
+      return { ...b, day: b.date.getDate(), month: (b.date.getMonth() + 1) + '月', wd: '星期' + WD[b.date.getDay()], title: o.label + ' · ' + o.area, end: mToT(tToM(b.time) + o.mins),
+        reschedule: () => this.setState({ rescheduleId: b.id, screen: 'book', slot: null, dateIdx: Math.min(13, Math.max(0, Math.round((b.date - TODAY) / 864e5))) }),
+        cancel: () => this.setState({ cancelId: b.id }),
+        rebook: () => this.setState({ screen: 'book', rescheduleId: null, slot: null, dur: b.dur }) };
+    };
+    const upcoming = s.bookings.filter(b => b.status === 'upcoming').sort((a, b) => a.date - b.date || a.time.localeCompare(b.time)).map(fmt);
+    const past = s.bookings.filter(b => b.status === 'past').map(fmt);
+    const cancelB = s.bookings.find(b => b.id === s.cancelId);
+    const u = s.user;
+    const emailOk = /^\S+@\S+\.\S+$/.test(s.email.trim());
+    const profileOk = s.phone.replace(/\D/g, '').length >= 8 && emailOk;
+    const onProfile = s.screen === 'profile';
+    const onHistory = s.screen === 'history';
+    const onMineTab = !onProfile && !onHistory;
+    const packUsed = 5 - credits;
+    const purchases = s.bookings.map(b => {
+      const o = DUR.find(x => x.id === b.dur);
+      const byPack = hasPack && b.dur === 60;
+      return { t: b.bought || b.date, title: o.label + ' · ' + o.area, ref: b.id,
+        amount: b.paid || (byPack ? '套票扣減 1 次' : '$' + (b.firstVisit ? o.first : o.single)),
+        method: b.method || (byPack ? '套票' : 'Visa •••• 4242') };
+    });
+    if (hasPack) purchases.push({ t: addDays(TODAY, -50), title: '5 次套票 · 60 分鐘 全身', ref: 'PK-0318', amount: '$' + DUR.find(x => x.id === 60).pack5.toLocaleString('en-US'), method: 'Visa •••• 4242' });
+    s.ownedPacks.forEach(k => { const o = DUR.find(x => x.id === k.dur); purchases.push({ t: k.bought, title: k.n + ' 次套票 · ' + o.label + ' ' + o.area, ref: k.id, amount: '$' + k.total.toLocaleString('en-US'), method: k.method }); });
+    const ownedPackCards = s.ownedPacks.map(k => { const o = DUR.find(x => x.id === k.dur); return { title: o.label + ' · ' + o.area + ' · ' + k.n + ' 次套票', n: k.n, when: k.bought.getFullYear() + ' 年 ' + (k.bought.getMonth() + 1) + ' 月 ' + k.bought.getDate() + ' 日' }; });
+    purchases.sort((a, b) => b.t - a.t);
+    purchases.forEach(r => { r.when = r.t.getFullYear() + ' 年 ' + (r.t.getMonth() + 1) + ' 月 ' + r.t.getDate() + ' 日'; });
+    const otpBoxes = Array.from({ length: 6 }, (_, i) => ({ ch: s.otp[i] || '', border: i === s.otp.length ? 'var(--taupe)' : s.otp[i] ? 'var(--clay)' : 'var(--linen)' }));
+
+    return {
+      isLogin: s.screen === 'login', isOtp: s.screen === 'otp',
+      loginSub: s.afterLogin === 'mine' ? '登入後可查看及管理你的預約。' : '登入後即可填寫資料及付款。',
+      hasLoginBooking: s.afterLogin !== 'mine', loginWhen: dLabel(selDate) + ' ' + (s.slot || ''), loginRest: dur ? ' · ' + dur.label + ' · $' + price : '',
+      loginPhone: s.loginPhone, loginPhoneBad: s.loginPhone.replace(/\D/g, '').length < 8, googleSheet: s.googleSheet,
+      otp: s.otp, otpBoxes, otpIncomplete: s.otp.length < 6,
+      hasUser: !!u, userInitial: u ? (u.provider === 'google' ? u.email[0].toUpperCase() : (u.name || '客')[0]) : '',
+      userLine1: u ? (u.provider === 'google' ? '已以 Google 登入' : '已以電話登入') : '',
+      userLine2: u ? (u.provider === 'google' ? u.email : u.phone) : '',
+      detailsSub: !u ? '' : u.provider === 'google' && !u.phone ? '首次登入請補填電話，確認訊息及提醒會經 WhatsApp 發送。' : u.provider === 'phone' && (!u.name || !emailOk) ? '請留下你的稱呼及電郵，方便我們聯絡你。' : '請確認以下資料。',
+      goLogin: () => this.setState({ screen: 'login', otp: '' }),
+      loginBack: () => this.setState({ screen: s.afterLogin === 'mine' ? 'book' : 'duration', googleSheet: false }),
+      setLoginPhone: e => this.setState({ loginPhone: e.target.value }),
+      setOtp: e => this.setState({ otp: e.target.value.replace(/\D/g, '').slice(0, 6) }),
+      googleStart: () => this.setState({ googleSheet: true }),
+      closeGoogle: () => this.setState({ googleSheet: false }),
+      pickGoogle: () => this.login({ ...GOOGLE_USER }),
+      sendOtp: () => this.setState({ screen: 'otp', otp: '' }),
+      resendOtp: () => this.flash('已重新發送驗證碼'),
+      verifyOtp: () => this.login({ provider: 'phone', name: '', email: '', phone: s.loginPhone }),
+      signOut: () => this.setState({ user: null, name: '', phone: '', email: '', savedCard: null, pay: null, screen: 'book', rescheduleId: null, cancelId: null }),
+      isBook: s.screen === 'book', isDuration: s.screen === 'duration', isDetails: s.screen === 'details', isPay: s.screen === 'pay', isDone: s.screen === 'done', isMine: s.screen === 'mine', isPacks: s.screen === 'packs',
+      packRows: DUR.map((o, i) => ({ buy5: () => this.buyPack(o.id, 5), buy10: () => this.buyPack(o.id, 10), line: i === DUR.length - 1 ? 'transparent' : 'var(--border)', e5: o.pack5 ? '$' + Math.round(o.pack5 / 5) : '[待定]', e10: o.pack10 ? '$' + Math.round(o.pack10 / 10) : '[待定]', label: o.label, area: o.area, first: '$' + o.first, single: '$' + o.single, p5: o.pack5 ? '$' + o.pack5.toLocaleString('en-US') : '[待定]', each5: o.pack5 ? '每次 $' + Math.round(o.pack5 / 5) : '', p10: o.pack10 ? '$' + o.pack10.toLocaleString('en-US') : '[待定]', each10: o.pack10 ? '每次 $' + Math.round(o.pack10 / 10) : '' })),
+      goPacks: () => this.setState({ screen: 'packs', packsFrom: s.screen }),
+      packsBack: () => this.setState({ screen: s.packsFrom || 'book' }), isProfile: onProfile,
+      profileIncomplete: !profileOk,
+      profileSub: profileOk ? '確認訊息及預約提醒會發送至以下電話及電郵。' : '請先填寫電話及電郵，才可繼續。兩項均為必填。',
+      tabMineBg: onMineTab ? 'var(--ivory)' : 'transparent', tabMineFg: onMineTab ? 'var(--espresso)' : 'var(--taupe)', tabMineW: onMineTab ? '500' : '400', tabMineOp: onProfile && !profileOk ? '.45' : '1',
+      tabProfBg: onProfile ? 'var(--ivory)' : 'transparent', tabProfFg: onProfile ? 'var(--espresso)' : 'var(--taupe)', tabProfW: onProfile ? '500' : '400',
+      goProfile: () => this.setState({ screen: 'profile', cancelId: null }),
+      isHistory: onHistory, noPack: !hasPack && s.ownedPacks.length === 0, ownedPackCards, packUsed, purchases,
+      packDots: Array.from({ length: 5 }, (_, i) => ({ op: i < credits ? '1' : '.25' })),
+      tabHistBg: onHistory ? 'var(--ivory)' : 'transparent', tabHistFg: onHistory ? 'var(--espresso)' : 'var(--taupe)', tabHistW: onHistory ? '500' : '400',
+      goHistory: () => { if (!profileOk) this.flash('請先填寫電話及電郵'); else this.setState({ screen: 'history', cancelId: null }); },
+      profileBack: () => { if (profileOk) this.setState({ screen: 'book', rescheduleId: null, cancelId: null }); else this.flash('請先填寫電話及電郵'); },
+      saveProfile: () => { if (!profileOk) return; this.setState({ user: { ...s.user, name: s.name, phone: s.phone, email: s.email }, screen: s.profileForced ? 'mine' : 'profile', profileForced: false }); this.flash('已儲存'); },
+      toastOn: !!s.toast, toast: s.toast,
+      days, periods, monthLabel: selDate.getFullYear() + ' 年 ' + (selDate.getMonth() + 1) + ' 月', selDateLabel: dLabel(selDate), slot: s.slot || '',
+      hasSlot: !!s.slot, noSlot: !s.slot, bookCta: resBooking ? '確認新時間' : '下一步',
+      rescheduling: !!resBooking, rescheduleLabel: resBooking ? dLabel(resBooking.date) + ' ' + resBooking.time + ' · ' + resDur.label : '',
+      durations, hasDur: !!dur, noDur: !dur, durLabel: dur ? dur.label : '', durArea: dur ? dur.area : '', endTime,
+      durationHint: newClient ? '首次光臨可享體驗價。' : '',
+      calOpen: s.calOpen, openCal: () => this.setState({ calOpen: true }), closeCal: () => this.setState({ calOpen: false }),
+      calRange: (TODAY.getMonth() + 1) + '月' + TODAY.getDate() + '日 – ' + (addDays(TODAY, 13).getMonth() + 1) + '月' + addDays(TODAY, 13).getDate() + '日',
+      calHead: WD.map(wd => ({ wd })),
+      calCells: Array.from({ length: Math.ceil((TODAY.getDay() + 14) / 7) * 7 }, (_, k) => {
+        const i = k - TODAY.getDay(), d = addDays(TODAY, i), inRange = i >= 0 && i < 14, on = i === s.dateIdx;
+        return { d: d.getDate(), bg: on ? 'var(--taupe)' : 'transparent', fg: on ? 'var(--ivory)' : 'var(--espresso)', opacity: inRange ? '1' : '.3', cursor: inRange ? 'pointer' : 'default',
+          pick: inRange ? () => {
+            const free = s.slot && hash(dKey(d) + s.slot) % 4 !== 0 && !(i === 0 && tToM(s.slot) <= NOW_MIN);
+            if (free) this.setState({ dateIdx: i, calOpen: false });
+            else { this.setState({ dateIdx: i, slot: null, calOpen: false, screen: 'book' }); this.flash('該時段當日已滿，請重新選擇時間'); }
+          } : null };
+      }),
+      name: s.name, phone: s.phone, email: s.email, notes: s.notes,
+      detailsIncomplete: !(s.name.trim() && profileOk),
+      promo: s.promo, promoOn, promoCode: s.promoApplied,
+      setPromo: e => this.setState({ promo: e.target.value }),
+      applyPromo: () => { const c = s.promo.trim().toUpperCase(); if (c) this.setState({ promoApplied: c, promo: '' }); },
+      removePromo: () => this.setState({ promoApplied: '' }),
+      termsMissing: !bp && !s.termsOk, termsBg: s.termsOk ? 'var(--taupe)' : 'transparent', toggleTerms: () => this.setState({ termsOk: !s.termsOk }),
+      payMethods, isCard: pay === 'card', priceKind: bp ? bp.n + ' 次套票總額' : usePack ? '套票扣減 1 次' : newClient ? '首次體驗價' : '單次', totalLabel: money(total),
+      isPackBuy: !!bp, notPackBuy: !bp, payStep: bp ? '' : '4 / 4', payTitle: bp ? bpDur.label + ' · ' + bpDur.area : dur ? dur.label + ' · ' + dur.area : '',
+      packBuyKind: bp ? bp.n + ' 次套票' : '', packBuyEach: bp ? money(Math.round(bpTotal / bp.n)) : '',
+      payBack: () => this.setState(bp ? { screen: s.payFrom || 'packs', buyPack: null } : { screen: 'details' }), payCta, rememberBg: s.rememberCard ? 'var(--taupe)' : 'transparent', toggleRemember: () => this.setState({ rememberCard: !s.rememberCard }),
+      ref: s.doneRef, payLabel: s.donePay || payLabel,
+      hasPack, credits, packExpiry: '2027 年 6 月 9 日', upcoming, past, noUpcoming: upcoming.length === 0,
+      cancelOpen: !!cancelB, cancelTargetLabel: cancelB ? dLabel(cancelB.date) + ' ' + cancelB.time + ' 的預約' : '',
+
+      goBook: () => this.setState({ screen: 'book' }),
+      goBookFresh: () => this.setState({ screen: 'book', rescheduleId: null, cancelId: null }),
+      bookAgain: () => this.setState({ screen: 'book', rescheduleId: null, cancelId: null, slot: null }),
+      goDuration: () => this.setState({ screen: 'duration' }),
+      goDetails: () => this.setState(s.user ? { screen: 'details' } : { screen: 'login', afterLogin: 'details' }),
+      goPay: () => this.setState({ screen: 'pay', buyPack: null }),
+      goMine: () => { if (!s.user) this.setState({ screen: 'login', afterLogin: 'mine' }); else if (!profileOk) { this.setState({ screen: 'profile', profileForced: true, cancelId: null }); this.flash('請先填寫電話及電郵'); } else this.setState({ screen: 'mine', cancelId: null }); },
+      abandonReschedule: () => this.setState({ rescheduleId: null, slot: null, screen: 'mine' }),
+      nextFromBook: () => {
+        if (!s.slot) return;
+        if (resBooking) {
+          const bookings = s.bookings.map(b => b.id === resBooking.id ? { ...b, date: selDate, time: s.slot } : b);
+          this.setState({ bookings, rescheduleId: null, slot: null, screen: 'mine' });
+          this.flash('已改期至 ' + dLabel(selDate) + ' ' + s.slot);
+        } else this.setState({ screen: 'duration' });
+      },
+      setName: e => this.setState({ name: e.target.value }),
+      setPhone: e => this.setState({ phone: e.target.value }),
+      setEmail: e => this.setState({ email: e.target.value }),
+      setNotes: e => this.setState({ notes: e.target.value }),
+      confirmPay: () => {
+        if (bp) {
+          const pid = 'PK-' + (401 + s.ownedPacks.length);
+          this.setState({ ownedPacks: [...s.ownedPacks, { id: pid, dur: bp.dur, n: bp.n, total: bpTotal, bought: new Date(), method: payLabel }], buyPack: null, pay: null, savedCard: pay === 'card' && s.rememberCard ? { brand: 'Visa', last4: '4242' } : s.savedCard, screen: 'history' });
+          this.flash('已購買 ' + bp.n + ' 次套票');
+          return;
+        }
+        if (!s.termsOk) return;
+        const id = 'SS-' + (2400 + s.bookings.length);
+        this.setState({ user: s.user ? { ...s.user, name: s.name, phone: s.phone, email: s.email } : s.user, savedCard: pay === 'card' && s.rememberCard ? { brand: 'Visa', last4: '4242' } : s.savedCard, pay: null, bookings: [...s.bookings, { id, date: selDate, time: s.slot, dur: s.dur, status: 'upcoming', bought: TODAY, paid: usePack ? '套票扣減 1 次' : '$' + total, method: usePack ? '套票' : payLabel }], doneRef: id, donePay: payLabel, creditsUsed: s.creditsUsed + (usePack ? 1 : 0), termsOk: false, screen: 'done' });
+      },
+      addCalendar: () => this.flash('已加入日曆'),
+      closeCancel: () => this.setState({ cancelId: null }),
+      confirmCancel: () => {
+        this.setState({ bookings: s.bookings.filter(b => b.id !== s.cancelId), cancelId: null });
+        this.flash('已取消預約');
+      },
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>預約日曆</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/senses/styles.css">
+<link rel="stylesheet" href="ds/senses/colors_and_type.css">
+<script src="ds/senses/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:var(--cream)}
+a{color:var(--taupe)}a:hover{color:var(--espresso)}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;flex-wrap:wrap;background:var(--cream);color:var(--ink);font-family:'Montserrat','Noto Sans TC',system-ui,sans-serif;font-weight:300;font-size:13px">
+
+  <nav aria-label="主選單" style="flex:1 1 200px;max-width:240px;box-sizing:border-box;padding:var(--s-6) var(--s-5);border-right:1px solid var(--linen);display:flex;flex-direction:column;gap:var(--s-6)">
+    <img src="/_blob/fa3af0aaa67cbb0ee1537442305f778e" alt="Senses Studio" style="height:30px;align-self:flex-start;opacity:.9">
+    <div style="display:flex;flex-direction:column;gap:var(--s-1)">
+      <a href="Main.dc.html" aria-current="page" style="padding:11px 14px;border-radius:var(--r-sm);background:var(--sand);color:var(--espresso);font-weight:500;text-decoration:none;letter-spacing:.04em">預約日曆</a>
+      <a href="Client.dc.html" style="padding:11px 14px;border-radius:var(--r-sm);color:var(--taupe);font-weight:400;text-decoration:none;letter-spacing:.04em">客戶</a>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">套票</div>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">價目及服務</div>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">付款紀錄</div>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">通知</div>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">報表</div>
+      <div style="padding:11px 14px;color:var(--taupe);font-weight:400;letter-spacing:.04em">員工及權限</div>
+    </div>
+    <div style="margin-top:auto;font-size:11px;line-height:1.7;color:var(--taupe)">
+      <div style="font-weight:500;letter-spacing:.18em;text-transform:uppercase;font-size:10px">分店</div>
+      <div style="margin-top:4px;color:var(--espresso);font-weight:400">尖沙咀 · One Humphrey's</div>
+    </div>
+  </nav>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:var(--s-6) var(--s-6) var(--s-7)">
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-4)">
+      <div>
+        <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--taupe)">Within Senses - Recovery Massage</div>
+        <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:38px;line-height:1.1;color:var(--espresso);margin:8px 0 0">預約日曆</h1>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3)">
+        <div style="display:flex;align-items:center;gap:var(--s-2)">
+          <button aria-label="上一週" style="width:44px;height:44px;border-radius:50%;border:1px solid var(--linen);background:var(--ivory);color:var(--taupe);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></svg></button>
+          <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:22px;color:var(--espresso);white-space:nowrap">12月28日 – 1月3日</div>
+          <button aria-label="下一週" style="width:44px;height:44px;border-radius:50%;border:1px solid var(--linen);background:var(--ivory);color:var(--taupe);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m9 18 6-6-6-6"></path></svg></button>
+        </div>
+        <div style="display:flex;background:var(--sand);border-radius:var(--r-pill);padding:4px">
+          <button style="border:0;background:transparent;color:var(--taupe);font:inherit;font-weight:400;padding:9px 18px;border-radius:var(--r-pill);cursor:pointer">日</button>
+          <button aria-pressed="true" style="border:0;background:var(--ivory);color:var(--espresso);font:inherit;font-weight:500;padding:9px 18px;border-radius:var(--r-pill);cursor:pointer">週</button>
+        </div>
+        <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" hint-size="150px,46px">新增預約</x-import>
+      </div>
+    </div>
+
+    <div style="margin-top:var(--s-5);display:flex;flex-wrap:wrap;gap:var(--s-3)">
+      <div style="background:var(--ivory);border:1px solid var(--linen);border-radius:var(--r-md);padding:14px 20px;display:flex;align-items:baseline;gap:10px"><span style="font-family:'Cormorant Garamond',serif;font-size:26px;color:var(--espresso);line-height:1">14</span><span style="color:var(--taupe)">本週預約</span></div>
+      <div style="background:var(--ivory);border:1px solid var(--linen);border-radius:var(--r-md);padding:14px 20px;display:flex;align-items:baseline;gap:10px"><span style="font-family:'Cormorant Garamond',serif;font-size:26px;color:var(--espresso);line-height:1">3</span><span style="color:var(--taupe)">今日預約</span></div>
+      <div style="background:var(--ivory);border:1px solid var(--linen);border-radius:var(--r-md);padding:14px 20px;display:flex;align-items:baseline;gap:10px"><span style="font-family:'Cormorant Garamond',serif;font-size:26px;color:#9a5a42;line-height:1">2</span><span style="color:var(--taupe)">未編配治療師</span></div>
+    </div>
+
+    <div style="margin-top:var(--s-5);display:flex;flex-wrap:wrap;gap:var(--s-5);align-items:flex-start">
+
+      <div style="flex:999 1 620px;min-width:0;background:var(--ivory);border:1px solid var(--linen);border-radius:var(--r-md);padding:var(--s-4) var(--s-4) var(--s-5);overflow-x:auto">
+        <div style="min-width:680px">
+          <div style="display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:0 6px;text-align:center">
+            <div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週一 · 今日</div><div style="margin:6px auto 0;width:36px;height:36px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px">28</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週二</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">29</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週三</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">30</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週四</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">31</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週五</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">1</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週六</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">2</div></div>
+            <div style="padding:6px 0 12px"><div style="font-size:10px;font-weight:500;letter-spacing:.14em;color:var(--taupe)">週日</div><div style="margin:6px auto 0;height:36px;display:flex;align-items:center;justify-content:center;font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--espresso)">3</div></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:0 6px">
+            <div style="position:relative;height:540px;font-size:11px;color:var(--taupe)">
+              <div style="position:absolute;top:-7px;right:8px">11:00</div>
+              <div style="position:absolute;top:53px;right:8px">12:00</div>
+              <div style="position:absolute;top:113px;right:8px">13:00</div>
+              <div style="position:absolute;top:173px;right:8px">14:00</div>
+              <div style="position:absolute;top:233px;right:8px">15:00</div>
+              <div style="position:absolute;top:293px;right:8px">16:00</div>
+              <div style="position:absolute;top:353px;right:8px">17:00</div>
+              <div style="position:absolute;top:413px;right:8px">18:00</div>
+              <div style="position:absolute;top:473px;right:8px">19:00</div>
+              <div style="position:absolute;top:533px;right:8px">20:00</div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-color:var(--cream);background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:30px;height:30px;box-sizing:border-box;border-radius:8px;padding:6px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden;white-space:nowrap"><span style="font-weight:500">11:30</span> 李慧敏</div>
+              <a href="Client.dc.html" style="position:absolute;left:4px;right:4px;top:210px;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--ivory);border:1.5px dashed #9a5a42;outline:2px solid var(--taupe);outline-offset:2px;color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden;text-decoration:none"><div style="white-space:nowrap"><span style="font-weight:500">14:30</span> 陳嘉欣</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:#9a5a42;font-weight:500">未編配</div></a>
+              <div style="position:absolute;left:4px;right:4px;top:360px;height:90px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--almond);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">17:00</span> 黃子晴</div><div style="color:var(--taupe)">90 分鐘</div><div style="color:var(--taupe)">治療師 B</div></div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:60px;height:45px;box-sizing:border-box;border-radius:8px;padding:6px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.45;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">12:00</span> 張美玲</div><div style="color:var(--taupe)">45 分鐘</div></div>
+              <div style="position:absolute;left:4px;right:4px;top:420px;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">18:00</span> 林凱婷</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:var(--taupe)">治療師 A</div></div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:120px;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--almond);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">13:00</span> 何詠琪</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:var(--taupe)">治療師 B</div></div>
+              <div style="position:absolute;left:4px;right:4px;top:270px;height:30px;box-sizing:border-box;border-radius:8px;padding:6px 8px;background:var(--almond);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden;white-space:nowrap"><span style="font-weight:500">15:30</span> 李慧敏</div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:0;height:90px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">11:00</span> 黃子晴</div><div style="color:var(--taupe)">90 分鐘</div><div style="color:var(--taupe)">治療師 A</div></div>
+              <div style="position:absolute;left:4px;right:4px;top:300px;height:45px;box-sizing:border-box;border-radius:8px;padding:5px 8px;background:var(--ivory);border:1.5px dashed #9a5a42;color:var(--espresso);font-size:11px;line-height:1.45;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">16:00</span> 林凱婷</div><div style="color:#9a5a42;font-weight:500">未編配</div></div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:210px;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">14:30</span> 陳嘉欣</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:var(--taupe)">治療師 A</div></div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:0;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--almond);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">11:00</span> 張美玲</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:var(--taupe)">治療師 B</div></div>
+              <div style="position:absolute;left:4px;right:4px;top:90px;height:60px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--almond);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">12:30</span> 何詠琪</div><div style="color:var(--taupe)">60 分鐘</div><div style="color:var(--taupe)">治療師 B</div></div>
+              <div style="position:absolute;left:4px;right:4px;top:240px;height:90px;box-sizing:border-box;border-radius:8px;padding:7px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden"><div style="white-space:nowrap"><span style="font-weight:500">15:00</span> 李慧敏</div><div style="color:var(--taupe)">90 分鐘</div><div style="color:var(--taupe)">治療師 A</div></div>
+            </div>
+
+            <div style="position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)">
+              <div style="position:absolute;left:4px;right:4px;top:150px;height:30px;box-sizing:border-box;border-radius:8px;padding:6px 8px;background:var(--blush);color:var(--espresso);font-size:11px;line-height:1.5;overflow:hidden;white-space:nowrap"><span style="font-weight:500">13:30</span> 林凱婷</div>
+            </div>
+          </div>
+
+          <div style="margin-top:var(--s-4);display:flex;flex-wrap:wrap;gap:var(--s-4);font-size:11px;color:var(--taupe)">
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:4px;background:var(--blush)"></span>治療師 A</div>
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:4px;background:var(--almond)"></span>治療師 B</div>
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;box-sizing:border-box;border-radius:4px;background:var(--ivory);border:1.5px dashed #9a5a42"></span>未編配治療師</div>
+            <div style="margin-left:auto">私人房一間 · 同一時段只可接一個預約</div>
+          </div>
+        </div>
+      </div>
+
+      <aside aria-label="已選預約" style="flex:1 1 300px;max-width:360px;box-sizing:border-box;background:var(--ivory);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:var(--s-5)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--s-3)">
+          <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe)">已選預約</div>
+          <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Badge" tone="sage" dot="{{ yes }}" hint-size="auto,28px">已付款</x-import>
+        </div>
+        <h2 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">陳嘉欣</h2>
+        <div style="color:var(--taupe)">+852 9123 4567</div>
+        <div style="margin-top:var(--s-4);display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">預約編號</span><span style="color:var(--espresso);font-weight:400;letter-spacing:.06em">SS-2403</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">療程</span><span style="color:var(--espresso);font-weight:400">60 分鐘 · 全身</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">日期</span><span style="color:var(--espresso);font-weight:400">12月28日（一）</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">時間</span><span style="color:var(--espresso);font-weight:400">14:30 – 15:30</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">付款</span><span style="color:var(--espresso);font-weight:400">套票扣減 1 次</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px"><span style="color:var(--taupe)">來源</span><span style="color:var(--espresso);font-weight:400">網上預約</span></div>
+        </div>
+        <div style="margin-top:var(--s-4);padding-top:var(--s-4);border-top:1px solid var(--linen)">
+          <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Input" label="治療師" as="select" options="{{ therapists }}" hint-size="100%,78px"></x-import>
+          <p style="margin:10px 0 0;font-size:12px;line-height:1.7;color:#9a5a42">此預約尚未編配治療師。</p>
+        </div>
+        <div style="margin-top:var(--s-4);padding-top:var(--s-4);border-top:1px solid var(--linen)">
+          <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe)">健康及注意事項</div>
+          <p style="margin:8px 0 0;line-height:1.7;color:var(--taupe)">客人未有填寫。</p>
+        </div>
+        <div style="margin-top:var(--s-5);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)">
+          <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="secondary" size="sm" hint-size="90px,38px">改期</x-import>
+          <x-import component-from-global-scope="SensesStudioDesignSystem_fa14cb.Button" variant="ghost" size="sm" hint-size="110px,38px">取消預約</x-import>
+        </div>
+        <p style="margin:12px 0 0;font-size:11px;line-height:1.7;color:var(--taupe)">預約時間 12 小時前可免費改期或取消；12 小時內只可改期。</p>
+        <a href="Client.dc.html" style="display:inline-block;margin-top:var(--s-4);font-size:12px;letter-spacing:.08em;font-weight:400;text-decoration:none;border-bottom:1px solid var(--clay);padding-bottom:2px">查看客戶檔案</a>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { yes: true, therapists: ['未編配', '治療師 A', '治療師 B'] };
+  }
+}
+</script>
+</body>
+</html>

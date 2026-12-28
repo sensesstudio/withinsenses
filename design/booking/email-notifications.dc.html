@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Notifications</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/senses-studio-design-system-fa14cb5f-94c5-4036-ac3c-59b4f71bc3ab/colors_and_type.css">
+  <link rel="stylesheet" href="_ds/senses-studio-design-system-fa14cb5f-94c5-4036-ac3c-59b4f71bc3ab/styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: var(--sand, #ece2d6); }
+    a { color: var(--taupe); } a:hover { color: var(--espresso); }
+  </style>
+</helmet>
+<div style="min-height:100vh;background:var(--sand);padding:48px 32px 64px;box-sizing:border-box;font-family:'Montserrat','Noto Sans TC',system-ui,sans-serif;font-weight:300;color:var(--ink)">
+  <div style="max-width:1900px;margin:0 auto">
+    <h1 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:0 0 8px">電郵通知</h1>
+    <p style="margin:0 0 32px;font-size:13px;line-height:1.7;color:var(--taupe)">確認預約、改期、取消三封通知電郵的版面。方括號內為待填資料。</p>
+  </div>
+  <div style="max-width:1900px;margin:0 auto;display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+    <section style="flex:1 1 380px;max-width:600px;min-width:0">
+      <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe);text-transform:uppercase">1 · 確認預約</div>
+      <div style="margin:10px 0 14px;background:var(--ivory);border:1px solid var(--linen);border-radius:14px;padding:12px 16px;font-size:12px;line-height:1.7;color:var(--taupe)">
+        <div><span style="color:var(--taupe-soft)">寄件者　</span>Senses Studio</div>
+        <div><span style="color:var(--taupe-soft)">主旨　　</span><span style="color:var(--espresso);font-weight:400">預約已確認 · 12月28日（一） 14:30</span></div>
+      </div>
+      <div style="background:var(--cream);border-radius:20px;overflow:hidden;box-shadow:var(--shadow-md)">
+        <div style="padding:34px 28px 0;text-align:center">
+          <img src="assets/logo-combo-black.png" alt="Senses Studio" style="height:32px;opacity:.9">
+        </div>
+        <div style="padding:30px 28px 0;text-align:center">
+          <div style="width:52px;height:52px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></svg>
+          </div>
+          <div style="margin-top:22px;font-size:10px;font-weight:500;letter-spacing:.28em;line-height:1.7;text-transform:uppercase;color:var(--taupe)">Within Senses - Recovery Massage</div>
+          <h2 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:10px 0 12px">預約已確認</h2>
+          <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)">多謝你，陳嘉欣。以下是你的預約詳情。</p>
+        </div>
+        <div style="padding:26px 28px 0">
+          <div style="background:var(--ivory);border-radius:20px;padding:8px 22px;border:1px solid var(--linen)">
+              <table style="width:100%;border-collapse:collapse;font-size:13px">
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">預約編號</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;letter-spacing:.06em">SS-2403</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">療程</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">60 分鐘 · 全身</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">日期</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">12月28日（一）</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">時間</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">14:30 – 15:30</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">地點</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)</td></tr>
+                <tr><th scope="row" style="text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">已付</th><td style="text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">$600 · Visa •••• 4242</td></tr>
+              </table>
+          </div>
+          <p style="margin:16px 4px 0;font-size:12px;line-height:1.7;color:var(--taupe)">我們會在預約前一天經 WhatsApp 提醒你。預約時間 12 小時前可免費改期或取消。</p>
+          <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px">
+            <a href="#" style="display:block;text-align:center;text-decoration:none;font-weight:500;font-size:13px;letter-spacing:.16em;text-transform:uppercase;border-radius:999px;padding:18px 24px;background:var(--taupe);color:var(--ivory);border:1px solid transparent">加入日曆</a>
+            <a href="#" style="display:block;text-align:center;text-decoration:none;font-weight:500;font-size:13px;letter-spacing:.16em;text-transform:uppercase;border-radius:999px;padding:18px 24px;background:transparent;color:var(--espresso);border:1px solid var(--taupe)">查看我的預約</a>
+          </div>
+        </div>
+        <div style="margin-top:34px;padding:22px 28px 30px;border-top:1px solid var(--linen);text-align:center;font-size:11px;line-height:1.8;color:var(--taupe)">
+          <div>Senses Studio</div>
+          <div>18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)</div>
+          <div><a href="https://wa.me/85298810801" target="_blank" rel="noopener" style="color:var(--taupe);font-weight:400;text-decoration:none;border-bottom:1px solid var(--clay);padding-bottom:1px">WhatsApp 9881 0801</a></div>
+          <div>如需協助，請回覆此電郵或經 WhatsApp 聯絡我們。</div>
+        </div>
+      </div>
+    </section>
+    <section style="flex:1 1 380px;max-width:600px;min-width:0">
+      <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe);text-transform:uppercase">2 · 改期</div>
+      <div style="margin:10px 0 14px;background:var(--ivory);border:1px solid var(--linen);border-radius:14px;padding:12px 16px;font-size:12px;line-height:1.7;color:var(--taupe)">
+        <div><span style="color:var(--taupe-soft)">寄件者　</span>Senses Studio</div>
+        <div><span style="color:var(--taupe-soft)">主旨　　</span><span style="color:var(--espresso);font-weight:400">預約已改期 · 新時間 1月3日（日） 16:00</span></div>
+      </div>
+      <div style="background:var(--cream);border-radius:20px;overflow:hidden;box-shadow:var(--shadow-md)">
+        <div style="padding:34px 28px 0;text-align:center">
+          <img src="assets/logo-combo-black.png" alt="Senses Studio" style="height:32px;opacity:.9">
+        </div>
+        <div style="padding:30px 28px 0;text-align:center">
+          <div style="width:52px;height:52px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+          </div>
+          <div style="margin-top:22px;font-size:10px;font-weight:500;letter-spacing:.28em;line-height:1.7;text-transform:uppercase;color:var(--taupe)">Within Senses - Recovery Massage</div>
+          <h2 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:10px 0 12px">預約已改期</h2>
+          <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)">陳嘉欣，你的預約已改到新時間，毋須另外付款。</p>
+        </div>
+        <div style="padding:26px 28px 0">
+          <div style="background:var(--ivory);border-radius:20px;padding:8px 22px;border:1px solid var(--linen)">
+              <table style="width:100%;border-collapse:collapse;font-size:13px">
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">預約編號</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;letter-spacing:.06em">SS-2391</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">療程</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">60 分鐘 · 全身</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">新日期</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">1月3日（日）</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">新時間</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">16:00 – 17:00</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">原定</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;"><span style="text-decoration:line-through;color:var(--taupe-soft);font-weight:300">1月1日（五） 14:30 – 15:30</span></td></tr>
+                <tr><th scope="row" style="text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">地點</th><td style="text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)</td></tr>
+              </table>
+          </div>
+          <p style="margin:16px 4px 0;font-size:12px;line-height:1.7;color:var(--taupe)">我們會在新預約前一天經 WhatsApp 提醒你。預約時間 12 小時前可再次免費改期或取消。</p>
+          <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px">
+            <a href="#" style="display:block;text-align:center;text-decoration:none;font-weight:500;font-size:13px;letter-spacing:.16em;text-transform:uppercase;border-radius:999px;padding:18px 24px;background:var(--taupe);color:var(--ivory);border:1px solid transparent">加入日曆</a>
+            <a href="#" style="display:block;text-align:center;text-decoration:none;font-weight:500;font-size:13px;letter-spacing:.16em;text-transform:uppercase;border-radius:999px;padding:18px 24px;background:transparent;color:var(--espresso);border:1px solid var(--taupe)">查看我的預約</a>
+          </div>
+        </div>
+        <div style="margin-top:34px;padding:22px 28px 30px;border-top:1px solid var(--linen);text-align:center;font-size:11px;line-height:1.8;color:var(--taupe)">
+          <div>Senses Studio</div>
+          <div>18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)</div>
+          <div><a href="https://wa.me/85298810801" target="_blank" rel="noopener" style="color:var(--taupe);font-weight:400;text-decoration:none;border-bottom:1px solid var(--clay);padding-bottom:1px">WhatsApp 9881 0801</a></div>
+          <div>如需協助，請回覆此電郵或經 WhatsApp 聯絡我們。</div>
+        </div>
+      </div>
+    </section>
+    <section style="flex:1 1 380px;max-width:600px;min-width:0">
+      <div style="font-size:10px;font-weight:500;letter-spacing:.24em;color:var(--taupe);text-transform:uppercase">3 · 取消</div>
+      <div style="margin:10px 0 14px;background:var(--ivory);border:1px solid var(--linen);border-radius:14px;padding:12px 16px;font-size:12px;line-height:1.7;color:var(--taupe)">
+        <div><span style="color:var(--taupe-soft)">寄件者　</span>Senses Studio</div>
+        <div><span style="color:var(--taupe-soft)">主旨　　</span><span style="color:var(--espresso);font-weight:400">預約已取消 · SS-2391</span></div>
+      </div>
+      <div style="background:var(--cream);border-radius:20px;overflow:hidden;box-shadow:var(--shadow-md)">
+        <div style="padding:34px 28px 0;text-align:center">
+          <img src="assets/logo-combo-black.png" alt="Senses Studio" style="height:32px;opacity:.9">
+        </div>
+        <div style="padding:30px 28px 0;text-align:center">
+          <div style="width:52px;height:52px;border-radius:50%;background:var(--terracotta);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+          </div>
+          <div style="margin-top:22px;font-size:10px;font-weight:500;letter-spacing:.28em;line-height:1.7;text-transform:uppercase;color:var(--taupe)">Within Senses - Recovery Massage</div>
+          <h2 style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-weight:400;font-size:32px;line-height:1.1;color:var(--espresso);margin:10px 0 12px">預約已取消</h2>
+          <p style="margin:0;font-size:13px;line-height:1.7;color:var(--fg2)">陳嘉欣，你的預約已按你的要求取消。</p>
+        </div>
+        <div style="padding:26px 28px 0">
+          <div style="background:var(--ivory);border-radius:20px;padding:8px 22px;border:1px solid var(--linen)">
+              <table style="width:100%;border-collapse:collapse;font-size:13px">
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">預約編號</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;letter-spacing:.06em">SS-2391</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">療程</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">60 分鐘 · 全身</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">原定日期</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">1月1日（五）</td></tr>
+                <tr><th scope="row" style="border-bottom:1px solid var(--sand);text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">原定時間</th><td style="border-bottom:1px solid var(--sand);text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">14:30 – 15:30</td></tr>
+                <tr><th scope="row" style="text-align:left;font-weight:300;color:var(--taupe-soft);padding:11px 0;white-space:nowrap;vertical-align:top">退款</th><td style="text-align:right;color:var(--espresso);font-weight:400;padding:11px 0 11px 16px;">$600 · 退回 Visa •••• 4242</td></tr>
+              </table>
+          </div>
+          <p style="margin:16px 4px 0;font-size:12px;line-height:1.7;color:var(--taupe)">你在預約時間 12 小時前取消，款項會全數退回原付款方式，預計 [退款所需日數] 內到帳。</p>
+          <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px">
+            <a href="#" style="display:block;text-align:center;text-decoration:none;font-weight:500;font-size:13px;letter-spacing:.16em;text-transform:uppercase;border-radius:999px;padding:18px 24px;background:var(--taupe);color:var(--ivory);border:1px solid transparent">重新預約</a>
+          </div>
+        </div>
+        <div style="margin-top:34px;padding:22px 28px 30px;border-top:1px solid var(--linen);text-align:center;font-size:11px;line-height:1.8;color:var(--taupe)">
+          <div>Senses Studio</div>
+          <div>18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)</div>
+          <div><a href="https://wa.me/85298810801" target="_blank" rel="noopener" style="color:var(--taupe);font-weight:400;text-decoration:none;border-bottom:1px solid var(--clay);padding-bottom:1px">WhatsApp 9881 0801</a></div>
+          <div>如需協助，請回覆此電郵或經 WhatsApp 聯絡我們。</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
