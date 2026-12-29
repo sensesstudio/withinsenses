@@ -33,22 +33,49 @@ async function packsOf(customerId) {
 const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, source: b.source, createdAt: b.created_at });
 const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name as customer_name, c.phone as customer_phone from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id`;
 
-/** 某日各時段最多可預約的分鐘數（0 = 不可選）。*/
+/** 某日每位當值治療師的可用區間（以當日 00:00 起計的分鐘）。*/
+async function therapistWindows(date) {
+  const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
+  const hkDow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Hong_Kong', weekday: 'short' }).format(at(date, '12:00')));
+  const hrs = (await db.q(`select h.therapist_id, h.start_time, h.end_time from therapist_hours h join therapists t on t.id=h.therapist_id where t.active and h.dow=$1`, [hkDow])).rows;
+  const offs = (await db.q(`select therapist_id, starts_at, ends_at from therapist_time_off where starts_at < $2 and ends_at > $1`, [dayStart, dayEnd])).rows;
+  return hrs.map(h => {
+    const s = tToM(String(h.start_time).slice(0, 5)), e = tToM(String(h.end_time).slice(0, 5));
+    let windows = [[s, e]];
+    for (const o of offs.filter(o => o.therapist_id === h.therapist_id)) {
+      const os = Math.max(0, (o.starts_at - dayStart) / 6e4), oe = Math.min(1440, (o.ends_at - dayStart) / 6e4);
+      windows = windows.flatMap(([a, b]) => os >= b || oe <= a ? [[a, b]] : [[a, Math.min(b, os)], [Math.max(a, oe), b]].filter(([x, y]) => y > x));
+    }
+    return { id: h.therapist_id, windows };
+  });
+}
+const availUntil = (w, m) => { const win = w.windows.find(([a, b]) => a <= m && b > m); return win ? win[1] - m : 0; };
+
+/** 某日各時段最多可預約的分鐘數（0 = 不可選）：房間有空且至少一位治療師當值。*/
 async function availability(date, { ignoreBookingId = null } = {}) {
   const hours = await setting('hours');
   const open = tToM(hours.open), close = tToM(hours.close), step = hours.step;
   const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
   const rows = (await db.q(`select starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)`, [dayStart, dayEnd, ignoreBookingId])).rows
     .map(r => ({ s: (r.starts_at - dayStart) / 6e4, e: (r.ends_at - dayStart) / 6e4 })).sort((a, b) => a.s - b.s);
+  const staff = await therapistWindows(date);
   const now = new Date(), todayHK = hkDate(now), nowM = tToM(hkTime(now));
   const slots = [];
   for (let m = open; m < close; m += step) {
     let max = close - m, booked = false;
     for (const r of rows) { if (r.s <= m && r.e > m) { booked = true; max = 0; break; } if (r.s > m) { max = Math.min(max, r.s - m); break; } }
+    const staffMax = staff.reduce((best, w) => Math.max(best, availUntil(w, m)), 0);
+    const noStaff = !booked && staffMax === 0;
+    max = Math.min(max, staffMax);
     const past = date < todayHK || (date === todayHK && m <= nowM);
-    slots.push({ time: mToT(m), max: past ? 0 : max, booked, past });
+    slots.push({ time: mToT(m), max: past ? 0 : max, booked, past, noStaff });
   }
   return { date, slots, hours };
+}
+/** 某時段可編配的治療師 id。*/
+async function availableTherapists(date, time, minutes) {
+  const m = tToM(time);
+  return (await therapistWindows(date)).filter(w => availUntil(w, m) >= minutes).map(w => w.id);
 }
 
 async function withinWindow(date, time, minutes) {
@@ -101,6 +128,9 @@ async function createBooking({ customerId, minutes, date, time, payment, amount,
   if (!svc) throw bad('bad_service');
   const start = await withinWindow(date, time, svc.minutes);
   const end = new Date(start.getTime() + svc.minutes * 6e4);
+  const okTh = await availableTherapists(date, time, svc.minutes);
+  if (!okTh.length) throw new ApiError(409, 'no_staff');
+  if (therapistId && !okTh.includes(Number(therapistId))) throw bad('therapist_unavailable');
   try {
     return await db.tx(async c => {
       const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, therapist_id, payment, amount, health_notes, source) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
@@ -111,19 +141,32 @@ async function createBooking({ customerId, minutes, date, time, payment, amount,
     });
   } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
 }
-async function rescheduleBooking(b, date, time, actor, { staff = false } = {}) {
+async function rescheduleBooking(b, date, time, actor, opts = {}) { return moveBooking(b, { date, time }, actor, opts); }
+/** 改期及／或改療程長度。*/
+async function moveBooking(b, { date, time, minutes }, actor, { staff = false } = {}) {
   if (b.status !== 'confirmed') throw bad('not_confirmed');
+  date = date || hkDate(b.starts_at); time = time || hkTime(b.starts_at);
+  let svcId = b.service_id, mins = b.minutes;
+  if (minutes && Number(minutes) !== b.minutes) {
+    if (b.payment === 'pack') throw bad('pack_locked'); // 套票綁定療程長度
+    const svc = (await db.q('select * from services where minutes=$1 and active', [Number(minutes)])).rows[0]; if (!svc) throw bad('bad_service');
+    svcId = svc.id; mins = svc.minutes;
+  }
   const policy = await setting('policy');
-  const start = await withinWindow(date, time, b.minutes);
-  const withinCancelWindow = b.starts_at - Date.now() < policy.cancelHours * 36e5;
-  if (!staff && withinCancelWindow && hkDate(b.starts_at) !== date) throw new ApiError(403, 'same_day_only');
-  const end = new Date(start.getTime() + b.minutes * 6e4);
+  const start = await withinWindow(date, time, mins);
+  if (!staff && b.starts_at - Date.now() < policy.cancelHours * 36e5 && hkDate(b.starts_at) !== date) throw new ApiError(403, 'same_day_only');
+  // 要有治療師當值；已編配的治療師不當值就改為未編配
+  const okTh = await availableTherapists(date, time, mins);
+  if (!okTh.length) throw new ApiError(409, 'no_staff');
+  const keepTh = b.therapist_id && okTh.includes(b.therapist_id) ? b.therapist_id : null;
+  const end = new Date(start.getTime() + mins * 6e4);
   try {
     await db.tx(async c => {
-      await c.query('update bookings set starts_at=$1, ends_at=$2 where id=$3', [start, end, b.id]);
-      await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'rescheduled', actor, { from: b.starts_at, to: start }]);
+      await c.query('update bookings set starts_at=$1, ends_at=$2, service_id=$3, therapist_id=$4 where id=$5', [start, end, svcId, keepTh, b.id]);
+      await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'rescheduled', actor, { from: b.starts_at, to: start, fromMinutes: b.minutes, toMinutes: mins }]);
     });
   } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
+  return { therapistDropped: !!b.therapist_id && !keepTh };
 }
 async function cancelBooking(b, actor, { staff = false } = {}) {
   if (b.status !== 'confirmed') throw bad('not_confirmed');
@@ -208,6 +251,49 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const rows = (await db.q(`${BOOKING_SQL} where b.starts_at >= $1 and b.starts_at < $2 and b.status <> 'cancelled' order by b.starts_at`, [at(from, '00:00'), at(addDays(from, days), '00:00')])).rows.map(bookingOut);
       return json(res, 200, { from, days, bookings: rows, today: hkDate(new Date()) });
     }
+    if (p === '/admin/api/therapists/available') {
+      const date = url.searchParams.get('date'), time = url.searchParams.get('time'), minutes = Number(url.searchParams.get('minutes') || 30);
+      if (!isDate(date) || !isTime(time)) throw bad('bad_slot');
+      return json(res, 200, { ids: await availableTherapists(date, time, minutes) });
+    }
+    if (p === '/admin/api/therapists' && req.method === 'GET') {
+      const ts = (await db.q('select id, name, active, sort from therapists order by sort, id')).rows;
+      const hrs = (await db.q('select * from therapist_hours')).rows;
+      const offs = (await db.q('select * from therapist_time_off where ends_at > now() - interval \'1 day\' order by starts_at')).rows;
+      return json(res, 200, { therapists: ts.map(t => ({ id: t.id, name: t.name, active: t.active,
+        hours: Array.from({ length: 7 }, (_, d) => { const h = hrs.find(x => x.therapist_id === t.id && x.dow === d); return h ? { start: String(h.start_time).slice(0, 5), end: String(h.end_time).slice(0, 5) } : null; }),
+        timeOff: offs.filter(o => o.therapist_id === t.id).map(o => ({ id: o.id, start: hkDate(o.starts_at), startTime: hkTime(o.starts_at), end: hkDate(new Date(o.ends_at - 1)), endTime: hkTime(o.ends_at), wholeDays: hkTime(o.starts_at) === '00:00' && hkTime(o.ends_at) === '00:00', note: o.note })) })) });
+    }
+    if (p === '/admin/api/therapists' && req.method === 'POST') {
+      const b = await readJson(req); const name = String(b.name || '').trim().slice(0, 60); if (!name) throw bad('name_required');
+      const hours = await setting('hours');
+      const r = await db.q('insert into therapists (name, sort) values ($1, (select coalesce(max(sort),0)+1 from therapists)) returning id', [name]);
+      for (let d = 0; d < 7; d++) await db.q('insert into therapist_hours (therapist_id, dow, start_time, end_time) values ($1,$2,$3,$4)', [r.rows[0].id, d, hours.open, hours.close]);
+      return json(res, 201, { id: r.rows[0].id });
+    }
+    if ((m = /^\/admin\/api\/therapists\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await readJson(req);
+      if (b.name != null) await db.q('update therapists set name=$1 where id=$2', [String(b.name).trim().slice(0, 60), m[1]]);
+      if (b.active != null) await db.q('update therapists set active=$1 where id=$2', [!!b.active, m[1]]);
+      if (Array.isArray(b.hours)) {
+        await db.tx(async c => {
+          await c.query('delete from therapist_hours where therapist_id=$1', [m[1]]);
+          for (let d = 0; d < 7; d++) { const h = b.hours[d]; if (!h || !isTime(h.start) || !isTime(h.end) || tToM(h.end) <= tToM(h.start)) continue; await c.query('insert into therapist_hours (therapist_id, dow, start_time, end_time) values ($1,$2,$3,$4)', [m[1], d, h.start, h.end]); }
+        });
+      }
+      return json(res, 200, { ok: true });
+    }
+    if ((m = /^\/admin\/api\/therapists\/(\d+)\/time-off$/.exec(p)) && req.method === 'POST') {
+      const b = await readJson(req);
+      if (!isDate(b.start) || !isDate(b.end) || b.end < b.start) throw bad('bad_date');
+      const s0 = at(b.start, isTime(b.startTime) ? b.startTime : '00:00'), e0 = isTime(b.endTime) ? at(b.end, b.endTime) : at(addDays(b.end, 1), '00:00');
+      if (e0 <= s0) throw bad('bad_date');
+      await db.q('insert into therapist_time_off (therapist_id, starts_at, ends_at, note) values ($1,$2,$3,$4)', [m[1], s0, e0, String(b.note || '').slice(0, 200)]);
+      return json(res, 201, { ok: true });
+    }
+    if ((m = /^\/admin\/api\/therapists\/(\d+)\/time-off\/(\d+)$/.exec(p)) && req.method === 'DELETE') {
+      await db.q('delete from therapist_time_off where id=$1 and therapist_id=$2', [m[2], m[1]]); return json(res, 200, { ok: true });
+    }
     if (p === '/admin/api/availability') { const date = url.searchParams.get('date'); if (!isDate(date)) throw bad('bad_date'); return json(res, 200, await availability(date, { ignoreBookingId: url.searchParams.get('ignore') || null })); }
     if (p === '/admin/api/bookings' && req.method === 'POST') {
       const b = await readJson(req);
@@ -225,12 +311,15 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
     }
     if ((m = /^\/admin\/api\/bookings\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
       const b = await getBooking(m[1]); const body = await readJson(req);
-      if ('therapistId' in body) { await db.q('update bookings set therapist_id=$1 where id=$2', [body.therapistId ? Number(body.therapistId) : null, b.id]); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'assigned', actor, { therapistId: body.therapistId || null }]); }
-      if (body.date && body.time) await rescheduleBooking(b, body.date, body.time, actor, { staff: true });
+      if ('therapistId' in body) {
+        if (body.therapistId && !body.force) { const ok = await availableTherapists(hkDate(b.starts_at), hkTime(b.starts_at), b.minutes); if (!ok.includes(Number(body.therapistId))) throw bad('therapist_unavailable'); }
+        await db.q('update bookings set therapist_id=$1 where id=$2', [body.therapistId ? Number(body.therapistId) : null, b.id]); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'assigned', actor, { therapistId: body.therapistId || null }]); }
+      let moved = null;
+      if ((body.date && body.time) || body.minutes) moved = await moveBooking(b, { date: body.date, time: body.time, minutes: body.minutes }, actor, { staff: true });
       if (body.status === 'cancelled') await cancelBooking(b, actor, { staff: true });
       else if (body.status === 'completed' || body.status === 'no_show') { if (b.status !== 'confirmed') throw bad('not_confirmed'); await db.q('update bookings set status=$1 where id=$2', [body.status, b.id]); await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, body.status, actor]); }
       if ('payment' in body || 'amount' in body) await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [body.payment ?? null, body.amount != null ? Number(body.amount) : null, b.id]);
-      return json(res, 200, { booking: bookingOut(await getBooking(b.id)) });
+      return json(res, 200, { booking: bookingOut(await getBooking(b.id)), therapistDropped: !!(moved && moved.therapistDropped) });
     }
     if (p === '/admin/api/customers' && req.method === 'GET') {
       const qs = String(url.searchParams.get('q') || '').trim();

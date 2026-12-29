@@ -80,7 +80,9 @@ Railway 重新部署後，`https://withinsenses.com/health` 會顯示 `"googleCo
 
 資料全部在 Railway 的 Postgres 內，不在 GitHub。Railway 專案設定內可開啟自動備份。
 
-資料表：`customers`、`services`（價目）、`therapists`、`settings`（營業時間、取消政策）、`bookings`、`packs`、`pack_ledger`（套票異動）、`booking_events`。
+資料表：`customers`、`services`（價目）、`therapists`、`therapist_hours`（每週更表）、`therapist_time_off`（休假）、`settings`（營業時間、取消政策）、`bookings`、`packs`、`pack_ledger`（套票異動）、`booking_events`。
+
+時段可預約的條件：房間有空，而且至少一位治療師當值。後台日曆可以拖動預約改時間、拉底邊改療程長度，放手後會先顯示確認面板，按「確認改動」才寫入；不可用的位置會以紅色虛線顯示並拒絕。
 `bookings` 有資料庫層面的排他約束：已確認的預約時間不可重疊（一間房）。
 
 ## 後台員工帳戶

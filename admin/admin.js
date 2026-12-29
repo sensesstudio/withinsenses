@@ -24,14 +24,15 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
   return j;
 }
-const ERR = { slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const ERR = { no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
 const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
 let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
 const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
 let META = null; const meta = async () => META || (META = await api('/admin/api/meta'));
 const today = () => { const d = new Date(); return key(d); };
 const monday = s => addDays(s, -((D(s).getDay() + 6) % 7));
-const thClass = (b, meta) => b.therapistId ? 'T' + Math.max(0, meta.therapists.findIndex(t => String(t.id) === String(b.therapistId))) % 2 : 'none';
+const thClass = (b, meta) => b.therapistId ? 'T' + Math.max(0, meta.therapists.findIndex(t => String(t.id) === String(b.therapistId))) % 4 : 'none';
+const thColor = i => ['--blush', '--almond', '--sand', '--sage-bg'][i % 4];
 
 /* ---------- 時段選擇器（新增／改期共用） ---------- */
 async function slotOptions(date, minutes, ignoreId) {
@@ -41,10 +42,13 @@ async function slotOptions(date, minutes, ignoreId) {
 
 /* ---------- 預約日曆 ---------- */
 function calendar() {
-  let weekStart = monday(today()), sel = null, data = null, mode = 'view'; // mode: view | new | move
+  let weekStart = monday(today()), sel = null, data = null, mode = 'view'; // mode: view | new | move | confirm
+  let pending = null; // 拖放／拉長後等待確認：{ booking, date, time, minutes }
+  let dayCache = {};  // date -> availability（拖放時即時判斷）
+  const avail = async (date, ignoreId) => { const k = date + ':' + ignoreId; if (!dayCache[k]) dayCache[k] = api('/admin/api/availability?date=' + date + '&ignore=' + ignoreId).catch(() => ({ slots: [] })); return dayCache[k]; };
   let preNew = new URLSearchParams(location.search).get('new'); if (preNew) { mode = 'new'; history.replaceState(null, '', '/admin'); }
   const draw = async () => {
-    const M = await meta();
+    const M = await meta(); dayCache = {};
     data = await api('/admin/api/calendar?from=' + weekStart + '&days=7');
     const evs = data.bookings;
     $('range').textContent = md(weekStart) + ' – ' + md(addDays(weekStart, 6));
@@ -59,26 +63,94 @@ function calendar() {
       const d = addDays(weekStart, i);
       h += `<div class="col ${d === data.today ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}">` + evs.filter(e => e.date === d).map(e => {
         const top = tToM(e.time) - open, hgt = e.minutes, done = e.status !== 'confirmed';
-        return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'};${done ? 'opacity:.5' : ''}">
-          <div style="white-space:nowrap"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${e.minutes} 分鐘${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}</a>`;
+        return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'};${done ? 'opacity:.5' : ''}" title="${done ? '' : '拖動改時間；拉底邊改療程長度'}">
+          <div style="white-space:nowrap"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${e.minutes} 分鐘${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}${done ? '' : '<div class="rs"></div>'}</a>`;
       }).join('') + '</div>';
     }
     $('grid').innerHTML = h;
-    $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${i % 2 ? '--almond' : '--blush'})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span><span style="margin-left:auto">私人房一間 · 同一時段只可接一個預約</span>';
-    $('grid').querySelectorAll('.ev').forEach(a => a.onclick = ev => { ev.preventDefault(); sel = evs.find(x => String(x.id) === a.dataset.id); mode = 'view'; drawDetail(); });
+    $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${thColor(i)})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span><span style="margin-left:auto">私人房一間 · 拖動預約改時間，拉底邊改長度，改前會先確認</span>';
+    $('grid').querySelectorAll('.ev').forEach(a => { a.onclick = ev => { ev.preventDefault(); if (a.dataset.dragged) { delete a.dataset.dragged; return; } sel = evs.find(x => String(x.id) === a.dataset.id); mode = 'view'; pending = null; drawDetail(); }; });
+    bindDrag(evs, M, open, close);
     if (sel) sel = evs.find(x => String(x.id) === String(sel.id)) || null;
     drawDetail();
+  };
+  /* 拖放（改日期／時間）及拉長縮短（改療程），放手後只顯示確認，按「確認」才寫入 */
+  const bindDrag = (evs, M, open, close) => {
+    const grid = $('grid'); const cols = [...grid.querySelectorAll('.col')]; if (!cols.length) return;
+    const STEP = M.hours.step, services = M.services.map(s => s.minutes).sort((a, b) => a - b);
+    let ghost = null, drag = null;
+    const colAt = x => cols.find(c => { const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; });
+    const show = (col, top, hgt, text, bad) => { if (!ghost) { ghost = document.createElement('div'); ghost.className = 'dragghost'; } if (ghost.parentNode !== col) col.appendChild(ghost); ghost.style.top = top + 'px'; ghost.style.height = hgt + 'px'; ghost.textContent = text; ghost.classList.toggle('bad', !!bad); };
+    const okAt = async (e, date, m, mins) => { const a = await avail(date, e.id); const sl = a.slots.find(x => x.time === mToT(m)); return !!(sl && sl.max >= mins && !sl.past); };
+    grid.querySelectorAll('.ev').forEach(el => {
+      const e = evs.find(x => String(x.id) === el.dataset.id); if (!e || e.status !== 'confirmed') return;
+      el.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        const resize = ev.target.classList.contains('rs');
+        drag = { e, el, resize, x0: ev.clientX, y0: ev.clientY, m0: tToM(e.time), moved: false, date: e.date, m: tToM(e.time), mins: e.minutes, ok: false };
+        el.setPointerCapture(ev.pointerId); ev.preventDefault();
+      });
+      el.addEventListener('pointermove', async ev => {
+        if (!drag || drag.el !== el) return;
+        const dy = ev.clientY - drag.y0, dx = ev.clientX - drag.x0;
+        if (!drag.moved && Math.abs(dy) < 4 && Math.abs(dx) < 4) return;
+        drag.moved = true; el.classList.add('drag'); el.dataset.dragged = '1';
+        let col = drag.resize ? el.parentNode : (colAt(ev.clientX) || el.parentNode);
+        if (drag.resize) {
+          let mins = Math.round((drag.e.minutes + dy) / STEP) * STEP; mins = Math.max(services[0], Math.min(services[services.length - 1], mins));
+          const fit = services.includes(mins) ? mins : services.reduce((p, c) => Math.abs(c - mins) < Math.abs(p - mins) ? c : p);
+          drag.mins = fit; drag.date = drag.e.date; drag.m = drag.m0;
+        } else {
+          let m = Math.round((drag.m0 + dy) / STEP) * STEP; m = Math.max(open, Math.min(close - STEP, m));
+          drag.m = m; drag.date = col.dataset.date; drag.mins = drag.e.minutes;
+        }
+        const same = drag.date === drag.e.date && drag.m === drag.m0 && drag.mins === drag.e.minutes;
+        drag.ok = same ? true : await okAt(drag.e, drag.date, drag.m, drag.mins);
+        if (!drag || drag.el !== el) return;
+        show(col, drag.m - open, drag.mins, `${mToT(drag.m)} – ${mToT(drag.m + drag.mins)} · ${drag.mins} 分鐘${drag.ok ? '' : ' · 不可用'}`, !drag.ok);
+      });
+      const finish = ev => {
+        if (!drag || drag.el !== el) return;
+        const d = drag; drag = null; el.classList.remove('drag'); if (ghost) { ghost.remove(); ghost = null; }
+        if (!d.moved) return;
+        setTimeout(() => delete el.dataset.dragged, 0);
+        const same = d.date === d.e.date && d.m === d.m0 && d.mins === d.e.minutes;
+        if (same) return;
+        if (!d.ok) { toast('該時間不可用（已有預約、沒有治療師當值或超出營業時間）'); return; }
+        sel = d.e; pending = { booking: d.e, date: d.date, time: mToT(d.m), minutes: d.mins }; mode = 'confirm'; drawDetail();
+      };
+      el.addEventListener('pointerup', finish); el.addEventListener('pointercancel', finish);
+    });
+  };
+  const drawConfirm = async (box, M) => {
+    const { booking: e, date, time, minutes } = pending, end = mToT(tToM(time) + minutes);
+    const changes = [];
+    if (date !== e.date) changes.push(['日期', mdw(e.date) + ' → ' + mdw(date)]);
+    if (time !== e.time) changes.push(['時間', e.time + ' → ' + time]);
+    if (minutes !== e.minutes) changes.push(['療程', e.minutes + ' 分鐘 → ' + minutes + ' 分鐘']);
+    const packNote = minutes !== e.minutes && e.payment === 'pack' ? '<p class="warnp">此預約以套票扣減，套票綁定療程長度，不能改長度。</p>' : '';
+    const th = e.therapistId ? await api('/admin/api/therapists/available?date=' + date + '&time=' + time + '&minutes=' + minutes).then(r => r.ids.includes(e.therapistId)).catch(() => true) : true;
+    box.innerHTML = `<div class="label">確認改動 · ${e.ref}</div><h2 class="serif" style="font-weight:400;font-size:26px;color:var(--espresso);margin:10px 0 2px">${esc(e.customer)}</h2><div class="muted">${esc(e.phone)}</div>
+      <div class="confirm"><div class="kvs" style="margin-top:0">${changes.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}<div class="kv"><span>新安排</span><span>${mdw(date)} ${time} – ${end}</span></div></div>
+        ${th ? '' : `<p class="warnp">${esc(e.therapist)} 新時段不當值，確認後會變成「未編配」。</p>`}${packNote}
+        <div style="margin-top:16px;display:flex;gap:8px"><button class="btn sm" id="cf-ok" ${packNote ? 'disabled' : ''}>確認改動</button><button class="btn ghost sm" id="cf-x">取消</button></div></div>
+      <p class="note">尚未寫入。按「確認改動」才會更改預約。</p>`;
+    $('cf-x').onclick = () => { pending = null; mode = 'view'; drawDetail(); };
+    $('cf-ok').onclick = () => { const body = {}; if (date !== e.date || time !== e.time) { body.date = date; body.time = time; } if (minutes !== e.minutes) body.minutes = minutes;
+      api('/admin/api/bookings/' + e.id, { method: 'PATCH', body }).then(r => { pending = null; mode = 'view'; toast(r.therapistDropped ? '已更改，治療師改為未編配' : '已更改'); draw(); }).catch(fail); };
   };
   const drawDetail = async () => {
     const M = await meta(), box = $('detail');
     if (mode === 'new') return drawNew(box, M);
+    if (mode === 'confirm' && pending) return drawConfirm(box, M);
     if (!sel) { box.innerHTML = `<div class="label">已選預約</div><p class="note" style="font-size:13px;margin-top:14px">點日曆上的預約查看詳情，或按「新增預約」替客人落單。</p>`; return; }
     const e = sel;
     if (mode === 'move') return drawMove(box, M, e);
+    const okTh = e.status === 'confirmed' ? await api('/admin/api/therapists/available?date=' + e.date + '&time=' + e.time + '&minutes=' + e.minutes).then(r => r.ids).catch(() => M.therapists.map(t => t.id)) : [];
     box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px"><div class="label">已選預約</div><span class="badge" ${e.status !== 'confirmed' ? 'style="background:var(--sand);color:var(--taupe)"' : ''}><i></i>${STATUS[e.status]}</span></div>
       <h2 class="serif" style="font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">${esc(e.customer)}</h2><div class="muted">${esc(e.phone)}</div>
       <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' : '網上預約']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
-      <div class="sec"><div class="field"><label for="th">治療師</label><select id="th" ${e.status !== 'confirmed' ? 'disabled' : ''}><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}" ${String(t.id) === String(e.therapistId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+      <div class="sec"><div class="field"><label for="th">治療師</label><select id="th" ${e.status !== 'confirmed' ? 'disabled' : ''}><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}" ${String(t.id) === String(e.therapistId) ? 'selected' : ''} ${okTh.includes(t.id) || String(t.id) === String(e.therapistId) ? '' : 'disabled'}>${esc(t.name)}${okTh.includes(t.id) ? '' : '（不當值）'}</option>`).join('')}</select></div>
         ${e.therapistId || e.status !== 'confirmed' ? '' : '<p class="warnp">此預約尚未編配治療師。</p>'}</div>
       <div class="sec"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin-top:8px">${e.healthNotes ? esc(e.healthNotes) : '客人未有填寫。'}</p></div>
       ${e.status === 'confirmed' ? `<div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec sm" id="b-move">改期</button><button class="btn sec sm" id="b-done">已完成</button><button class="btn ghost sm" id="b-noshow">缺席</button><button class="btn ghost sm" id="b-cancel">取消預約</button></div>
@@ -114,7 +186,9 @@ function calendar() {
       <div style="margin-top:20px;display:flex;gap:8px"><button class="btn sm" id="n-ok">建立預約</button><button class="btn ghost sm" id="n-x">返回</button></div>`;
     let picked = null;
     const svc = () => M.services.find(s => String(s.minutes) === $('n-svc').value);
-    const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; };
+    const fillTh = async () => { if (!$('n-time').value) return; const ids = await api('/admin/api/therapists/available?date=' + $('n-date').value + '&time=' + $('n-time').value + '&minutes=' + svc().minutes).then(r => r.ids).catch(() => []); const keep = $('n-th').value; $('n-th').innerHTML = '<option value="">未編配</option>' + M.therapists.filter(t => ids.includes(t.id)).map(t => `<option value="${t.id}" ${String(t.id) === keep ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); };
+    const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; await fillTh(); };
+    $('n-time').onchange = fillTh;
     const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; if (p !== 'pack') $('n-amt').value = s.single; };
     $('n-svc').onchange = () => { fillTime(); fillAmt(); }; $('n-date').onchange = fillTime; $('n-pay').onchange = fillAmt;
     await fillTime(); fillAmt();
@@ -201,5 +275,40 @@ function client() {
   };
   draw().catch(e => { m.innerHTML = `<h1 class="pg">未能載入客戶</h1><p class="warnp">${ERR[e.code] || e.code}${e.detail ? '：' + esc(e.detail) : ''}</p><p class="note" style="font-size:13px"><a href="/admin/clients">返回客戶列表</a></p>`; });
 }
-return { calendar, clients, client };
+/* ---------- 治療師及更表 ---------- */
+function therapists() {
+  const list = $('list');
+  const times = (() => { const a = []; for (let m = 7 * 60; m <= 23 * 60; m += 30) a.push(mToT(m)); return a; })();
+  const sel = (id, v, dis) => `<select id="${id}" ${dis ? 'disabled' : ''}>${times.map(t => `<option ${t === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const draw = async () => {
+    const { therapists: ts } = await api('/admin/api/therapists');
+    list.innerHTML = ts.map(t => `<section class="panel" data-id="${t.id}" style="${t.active ? '' : 'opacity:.6'}">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div style="display:flex;align-items:center;gap:14px"><h2 style="margin:0">${esc(t.name)}</h2>${t.active ? '' : '<span class="badge outline">已停用</span>'}</div>
+        <div style="display:flex;gap:8px"><button class="btn ghost sm rename">改名</button><button class="btn ghost sm toggle">${t.active ? '停用' : '啟用'}</button></div></div>
+      <div class="label" style="margin-top:18px">每週當值時間</div>
+      <div class="wk">${[1, 2, 3, 4, 5, 6, 0].map(d => { const h = t.hours[d]; return `<div class="d ${h ? '' : 'off'}" data-d="${d}"><b>週${WD[d]}</b><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" class="on" ${h ? 'checked' : ''}> 當值</label>${sel('s', h ? h.start : '11:00', !h)}${sel('e', h ? h.end : '20:00', !h)}</div>`; }).join('')}</div>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center"><button class="btn sec sm save">儲存更表</button><span class="muted" style="font-size:12px">改動即時影響客人可選的時段</span></div>
+      <div class="label" style="margin-top:24px">休假及暫停時段</div>
+      <div class="toff">${t.timeOff.map(o => `<span>${o.wholeDays ? (o.start === o.end ? mdw(o.start) : mdw(o.start) + ' – ' + mdw(o.end)) + ' 全日' : mdw(o.start) + ' ' + o.startTime + ' – ' + (o.end !== o.start ? mdw(o.end) + ' ' : '') + o.endTime}${o.note ? ' · ' + esc(o.note) : ''}<button class="del" data-oid="${o.id}" title="刪除">✕</button></span>`).join('') || '<span class="muted" style="font-size:12px">沒有</span>'}</div>
+      <form class="addoff" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+        <div class="field" style="margin:0"><label>由</label><input type="date" name="start" required min="${today()}"></div><div class="field" style="margin:0"><label>至</label><input type="date" name="end" required min="${today()}"></div>
+        <div class="field" style="margin:0"><label>時間（留空＝全日）</label><div style="display:flex;gap:6px"><input type="time" name="startTime" step="1800"><input type="time" name="endTime" step="1800"></div></div>
+        <div class="field" style="margin:0;flex:1;min-width:160px"><label>備註</label><input name="note" placeholder="例如：年假"></div><button class="btn sm" type="submit">加入</button></form>
+    </section>`).join('');
+    list.querySelectorAll('section').forEach(sec => {
+      const id = sec.dataset.id, t = ts.find(x => String(x.id) === id);
+      sec.querySelectorAll('.d').forEach(d => { d.querySelector('.on').onchange = ev => { d.classList.toggle('off', !ev.target.checked); d.querySelectorAll('select').forEach(x => x.disabled = !ev.target.checked); }; });
+      sec.querySelector('.save').onclick = () => { const hours = Array(7).fill(null); sec.querySelectorAll('.d').forEach(d => { if (d.querySelector('.on').checked) { const [s0, e0] = [...d.querySelectorAll('select')].map(x => x.value); if (tToM(e0) <= tToM(s0)) return toast('週' + WD[d.dataset.d] + ' 的結束時間要晚於開始時間'); hours[d.dataset.d] = { start: s0, end: e0 }; } });
+        api('/admin/api/therapists/' + id, { method: 'PATCH', body: { hours } }).then(() => { toast('已儲存 ' + t.name + ' 的更表'); draw(); }).catch(fail); };
+      sec.querySelector('.rename').onclick = () => { const name = prompt('名字', t.name); if (!name || name === t.name) return; api('/admin/api/therapists/' + id, { method: 'PATCH', body: { name } }).then(draw).catch(fail); };
+      sec.querySelector('.toggle').onclick = () => { if (t.active && !confirm(`停用 ${t.name}？停用後不會再出現在可編配名單，所有時段以其他治療師當值計算。`)) return; api('/admin/api/therapists/' + id, { method: 'PATCH', body: { active: !t.active } }).then(draw).catch(fail); };
+      sec.querySelectorAll('.del').forEach(b => b.onclick = () => api('/admin/api/therapists/' + id + '/time-off/' + b.dataset.oid, { method: 'DELETE' }).then(draw).catch(fail));
+      sec.querySelector('.addoff').onsubmit = ev => { ev.preventDefault(); const f = new FormData(ev.target); const body = Object.fromEntries(f.entries()); if (!body.end) body.end = body.start; if (!body.startTime || !body.endTime) { delete body.startTime; delete body.endTime; }
+        api('/admin/api/therapists/' + id + '/time-off', { method: 'POST', body }).then(() => { toast('已加入'); draw(); }).catch(fail); };
+    });
+  };
+  $('add').onsubmit = ev => { ev.preventDefault(); api('/admin/api/therapists', { method: 'POST', body: { name: $('add-name').value } }).then(() => { $('add-name').value = ''; META = null; draw(); }).catch(fail); };
+  draw().catch(fail);
+}
+return { calendar, clients, client, therapists };
 })();
