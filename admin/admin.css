@@ -36,7 +36,7 @@ h1.pg{font-family:var(--serif);font-weight:400;font-size:38px;line-height:1.1;co
 .cal-grid .col{position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)}
 .cal-grid .col.today{background-color:var(--cream)}
 .ev{position:absolute;left:4px;right:4px;border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.5;overflow:hidden;color:var(--espresso);cursor:pointer;border:1.5px solid transparent;text-decoration:none;display:block}
-.ev.A{background:var(--blush)}.ev.B{background:var(--almond)}
+.ev.T0{background:var(--blush)}.ev.T1{background:var(--almond)}
 .ev.none{background:var(--ivory);border:1.5px dashed var(--rust)}
 .ev.sel{outline:2px solid var(--taupe);outline-offset:2px}
 .ev b{font-weight:500}.ev .m{color:var(--taupe)}.ev .u{color:var(--rust);font-weight:500}
@@ -72,3 +72,6 @@ table.t a{color:var(--espresso);text-decoration:none;border-bottom:1px solid var
 .err code{font-family:ui-monospace,monospace;font-size:11px}
 .demo-tag{display:inline-block;font-size:10px;letter-spacing:.14em;color:var(--rust);border:1px solid var(--rust);border-radius:999px;padding:3px 10px;margin-left:10px;vertical-align:middle}
 @media (max-width:760px){nav.side{max-width:none;flex-basis:100%;border-right:0;border-bottom:1px solid var(--linen);padding:20px 24px;gap:16px}nav.side .menu{flex-direction:row;flex-wrap:wrap}nav.side .foot{display:none}main{padding:24px 20px 48px}}
+
+.toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:60}
+.field input[type=date],.field input[type=number]{font-size:14px}

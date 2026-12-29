@@ -1,0 +1,296 @@
+// 客人 API（/api/*）及後台 API（/admin/api/*）。所有時間按香港時區計算。
+const db = require('./db');
+
+const HK = '+08:00';
+const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' });
+const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', hour: '2-digit', minute: '2-digit', hour12: false });
+const hkDate = d => fmtDate.format(d);                       // 'YYYY-MM-DD'
+const hkTime = d => fmtTime.format(d).replace(/^24/, '00');  // 'HH:MM'
+const at = (date, time) => new Date(`${date}T${time}:00${HK}`);
+const tToM = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const mToT = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(at(s, '00:00'));
+const isTime = s => /^\d{2}:\d{2}$/.test(s);
+const digits = s => String(s || '').replace(/\D/g, '');
+const emailOk = s => /^\S+@\S+\.\S+$/.test(String(s || '').trim());
+const addDays = (date, n) => hkDate(new Date(at(date, '12:00').getTime() + n * 864e5));
+
+class ApiError extends Error { constructor(status, code, detail) { super(code); this.status = status; this.code = code; this.detail = detail; } }
+const bad = (code, detail) => new ApiError(400, code, detail);
+
+async function setting(key) { return (await db.q('select value from settings where key=$1', [key])).rows[0]?.value; }
+async function services() { return (await db.q('select * from services where active order by sort, minutes')).rows; }
+async function therapists() { return (await db.q('select id, name from therapists where active order by sort, id')).rows; }
+const svcOut = s => ({ id: s.minutes, minutes: s.minutes, area: s.area, first: s.price_first, single: s.price_single, pack5: s.price_pack5, pack10: s.price_pack10, label: s.minutes + ' 分鐘' });
+
+async function isNewClient(customerId) {
+  return (await db.q(`select 1 from bookings where customer_id=$1 and status in ('confirmed','completed') limit 1`, [customerId])).rowCount === 0;
+}
+async function packsOf(customerId) {
+  return (await db.q(`select p.id, p.ref, p.total, p.remaining, p.price, p.purchased_at, p.expires_at, s.minutes, s.area from packs p join services s on s.id=p.service_id where p.customer_id=$1 order by p.purchased_at desc`, [customerId])).rows
+    .map(p => ({ id: p.id, ref: p.ref, total: p.total, remaining: p.remaining, price: p.price, minutes: p.minutes, area: p.area, purchasedAt: p.purchased_at, expiresAt: p.expires_at }));
+}
+const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, source: b.source, createdAt: b.created_at });
+const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name as customer_name, c.phone as customer_phone from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id`;
+
+/** 某日各時段最多可預約的分鐘數（0 = 不可選）。*/
+async function availability(date, { ignoreBookingId = null } = {}) {
+  const hours = await setting('hours');
+  const open = tToM(hours.open), close = tToM(hours.close), step = hours.step;
+  const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
+  const rows = (await db.q(`select starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)`, [dayStart, dayEnd, ignoreBookingId])).rows
+    .map(r => ({ s: (r.starts_at - dayStart) / 6e4, e: (r.ends_at - dayStart) / 6e4 })).sort((a, b) => a.s - b.s);
+  const now = new Date(), todayHK = hkDate(now), nowM = tToM(hkTime(now));
+  const slots = [];
+  for (let m = open; m < close; m += step) {
+    let max = close - m, booked = false;
+    for (const r of rows) { if (r.s <= m && r.e > m) { booked = true; max = 0; break; } if (r.s > m) { max = Math.min(max, r.s - m); break; } }
+    const past = date < todayHK || (date === todayHK && m <= nowM);
+    slots.push({ time: mToT(m), max: past ? 0 : max, booked, past });
+  }
+  return { date, slots, hours };
+}
+
+async function withinWindow(date, time, minutes) {
+  const hours = await setting('hours');
+  const start = at(date, time), m = tToM(time);
+  if (m < tToM(hours.open) || m % hours.step !== 0 || m + minutes > tToM(hours.close)) throw bad('outside_hours');
+  if (start <= new Date()) throw bad('in_past');
+  if (date > addDays(hkDate(new Date()), hours.advanceDays)) throw bad('too_far_ahead');
+  return start;
+}
+
+async function upsertGoogleCustomer(info) {
+  const r = await db.q(`insert into customers (google_sub, name, email) values ($1,$2,$3)
+    on conflict (google_sub) do update set email = excluded.email, name = case when customers.name = '' then excluded.name else customers.name end
+    returning *`, [info.sub, info.name || '', info.email]);
+  return r.rows[0];
+}
+async function customerForCookie(user) {
+  if (!user) return null;
+  if (user.cid) { const r = await db.q('select * from customers where id=$1', [user.cid]); if (r.rows[0]) return r.rows[0]; }
+  if (user.provider === 'google' && user.id) return upsertGoogleCustomer({ sub: user.id.replace(/^g:/, ''), name: user.name, email: user.email });
+  return null;
+}
+async function meOut(c) {
+  if (!c) return null;
+  return { id: c.id, provider: 'google', name: c.name, phone: c.phone, email: c.email, healthNotes: c.health_notes, newClient: await isNewClient(c.id), packs: await packsOf(c.id) };
+}
+
+async function readJson(req) {
+  return new Promise((resolve, reject) => { let b = ''; req.on('data', c => { b += c; if (b.length > 2e5) req.destroy(); }); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { reject(bad('bad_json')); } }); });
+}
+
+/** 於交易內扣套票一次；回傳 pack id。*/
+async function usePack(c, customerId, serviceId, bookingId, actor) {
+  const p = (await c.query(`select id from packs where customer_id=$1 and service_id=$2 and remaining > 0 and (expires_at is null or expires_at > now()) order by purchased_at for update limit 1`, [customerId, serviceId])).rows[0];
+  if (!p) throw bad('no_pack_credit');
+  await c.query('update packs set remaining = remaining - 1 where id=$1', [p.id]);
+  await c.query('insert into pack_ledger (pack_id, booking_id, delta, note, actor) values ($1,$2,-1,$3,$4)', [p.id, bookingId, '預約扣減', actor]);
+  return p.id;
+}
+async function refundPack(c, booking, actor) {
+  if (!booking.pack_id) return;
+  await c.query('update packs set remaining = remaining + 1 where id=$1', [booking.pack_id]);
+  await c.query('insert into pack_ledger (pack_id, booking_id, delta, note, actor) values ($1,$2,1,$3,$4)', [booking.pack_id, booking.id, '取消退回', actor]);
+}
+const isOverlap = e => e.code === '23P01' && /one_room/.test(e.constraint || e.message);
+
+async function createBooking({ customerId, minutes, date, time, payment, amount, therapistId = null, healthNotes = '', source, actor }) {
+  const svc = (await db.q('select * from services where minutes=$1 and active', [minutes])).rows[0];
+  if (!svc) throw bad('bad_service');
+  const start = await withinWindow(date, time, svc.minutes);
+  const end = new Date(start.getTime() + svc.minutes * 6e4);
+  try {
+    return await db.tx(async c => {
+      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, therapist_id, payment, amount, health_notes, source) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
+        [customerId, svc.id, start, end, therapistId, payment, amount, healthNotes, source])).rows[0];
+      if (payment === 'pack') { const pid = await usePack(c, customerId, svc.id, b.id, actor); await c.query('update bookings set pack_id=$1 where id=$2', [pid, b.id]); }
+      await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'created', actor, { payment, amount, source }]);
+      return b.id;
+    });
+  } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
+}
+async function rescheduleBooking(b, date, time, actor, { staff = false } = {}) {
+  if (b.status !== 'confirmed') throw bad('not_confirmed');
+  const policy = await setting('policy');
+  const start = await withinWindow(date, time, b.minutes);
+  const withinCancelWindow = b.starts_at - Date.now() < policy.cancelHours * 36e5;
+  if (!staff && withinCancelWindow && hkDate(b.starts_at) !== date) throw new ApiError(403, 'same_day_only');
+  const end = new Date(start.getTime() + b.minutes * 6e4);
+  try {
+    await db.tx(async c => {
+      await c.query('update bookings set starts_at=$1, ends_at=$2 where id=$3', [start, end, b.id]);
+      await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'rescheduled', actor, { from: b.starts_at, to: start }]);
+    });
+  } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
+}
+async function cancelBooking(b, actor, { staff = false } = {}) {
+  if (b.status !== 'confirmed') throw bad('not_confirmed');
+  const policy = await setting('policy');
+  if (!staff && b.starts_at - Date.now() < policy.cancelHours * 36e5) throw new ApiError(403, 'within_cancel_window');
+  await db.tx(async c => {
+    await c.query(`update bookings set status='cancelled', cancelled_at=now() where id=$1`, [b.id]);
+    await refundPack(c, b, actor);
+    await c.query('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, 'cancelled', actor]);
+  });
+}
+async function getBooking(id, customerId = null) {
+  const r = await db.q(`${BOOKING_SQL} where b.id=$1 and ($2::bigint is null or b.customer_id=$2)`, [id, customerId]);
+  if (!r.rows[0]) throw new ApiError(404, 'not_found');
+  return r.rows[0];
+}
+
+/* ===================== 路由 ===================== */
+function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS }) {
+  const json = (res, code, obj, extra) => send(res, code, JSON.stringify(obj), 'application/json', { 'Cache-Control': 'no-store', ...extra });
+
+  async function customerRoutes(req, res, url, p) {
+    const user = readUser(req);
+    const me = async () => { const c = await customerForCookie(user); if (!c) throw new ApiError(401, 'login_required'); return c; };
+
+    if (p === '/api/config') {
+      const [svc, hours, policy, location] = await Promise.all([services(), setting('hours'), setting('policy'), setting('location')]);
+      return json(res, 200, { services: svc.map(svcOut), hours, policy, location });
+    }
+    if (p === '/api/me') {
+      const c = await customerForCookie(user);
+      if (req.method === 'PUT') {
+        if (!c) throw new ApiError(401, 'login_required');
+        const b = await readJson(req);
+        const name = String(b.name ?? c.name).trim().slice(0, 80), phone = String(b.phone ?? c.phone).trim().slice(0, 30), email = String(b.email ?? c.email).trim().slice(0, 120), health = String(b.healthNotes ?? c.health_notes).slice(0, 2000);
+        if (digits(phone).length < 8) throw bad('bad_phone');
+        if (!emailOk(email)) throw bad('bad_email');
+        const r = await db.q('update customers set name=$1, phone=$2, email=$3, health_notes=$4 where id=$5 returning *', [name, phone, email, health, c.id]);
+        return json(res, 200, { user: await meOut(r.rows[0]) });
+      }
+      const extra = c ? { 'Set-Cookie': setCookie(req, 'ws_user', seal({ cid: c.id, provider: 'google', email: c.email }, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }) } : {};
+      return json(res, 200, { user: await meOut(c), db: true }, extra);
+    }
+    if (p === '/api/availability') {
+      const date = url.searchParams.get('date'); if (!isDate(date)) throw bad('bad_date');
+      const ignore = url.searchParams.get('ignore'); // 改期時忽略自己的預約
+      return json(res, 200, await availability(date, { ignoreBookingId: ignore && /^\d+$/.test(ignore) ? ignore : null }));
+    }
+    if (p === '/api/bookings' && req.method === 'GET') {
+      const c = await me();
+      const rows = (await db.q(`${BOOKING_SQL} where b.customer_id=$1 and b.status <> 'cancelled' order by b.starts_at`, [c.id])).rows.map(bookingOut);
+      const now = new Date();
+      return json(res, 200, { upcoming: rows.filter(b => at(b.date, b.end) > now && b.status === 'confirmed'), past: rows.filter(b => !(at(b.date, b.end) > now && b.status === 'confirmed')).reverse() });
+    }
+    if (p === '/api/bookings' && req.method === 'POST') {
+      const c = await me(); const b = await readJson(req);
+      if (!(c.name && digits(c.phone).length >= 8 && emailOk(c.email))) throw bad('profile_incomplete');
+      if (!isDate(b.date) || !isTime(b.time)) throw bad('bad_slot');
+      if (b.payment !== 'pack') throw new ApiError(501, 'payment_not_ready'); // Stripe 在第 3 階段
+      if (b.healthNotes != null) await db.q('update customers set health_notes=$1 where id=$2', [String(b.healthNotes).slice(0, 2000), c.id]);
+      const id = await createBooking({ customerId: c.id, minutes: Number(b.minutes), date: b.date, time: b.time, payment: 'pack', amount: 0, healthNotes: String(b.healthNotes || '').slice(0, 2000), source: 'online', actor: 'customer:' + c.id });
+      return json(res, 201, { booking: bookingOut(await getBooking(id)), user: await meOut(c) });
+    }
+    let m;
+    if ((m = /^\/api\/bookings\/(\d+)\/(cancel|reschedule)$/.exec(p)) && req.method === 'POST') {
+      const c = await me(); const b = await getBooking(m[1], c.id);
+      if (m[2] === 'cancel') await cancelBooking(b, 'customer:' + c.id);
+      else { const body = await readJson(req); if (!isDate(body.date) || !isTime(body.time)) throw bad('bad_slot'); await rescheduleBooking(b, body.date, body.time, 'customer:' + c.id); }
+      return json(res, 200, { booking: bookingOut(await getBooking(b.id)) });
+    }
+    return false;
+  }
+
+  async function adminRoutes(req, res, url, p) {
+    const staff = readSession(req); if (!staff) throw new ApiError(401, 'login_required');
+    const actor = 'staff:' + staff;
+    let m;
+    if (p === '/admin/api/meta') return json(res, 200, { therapists: await therapists(), services: (await services()).map(svcOut), hours: await setting('hours'), policy: await setting('policy') });
+    if (p === '/admin/api/calendar') {
+      const from = url.searchParams.get('from'); if (!isDate(from)) throw bad('bad_date');
+      const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') || 7)));
+      const rows = (await db.q(`${BOOKING_SQL} where b.starts_at >= $1 and b.starts_at < $2 and b.status <> 'cancelled' order by b.starts_at`, [at(from, '00:00'), at(addDays(from, days), '00:00')])).rows.map(bookingOut);
+      return json(res, 200, { from, days, bookings: rows, today: hkDate(new Date()) });
+    }
+    if (p === '/admin/api/availability') { const date = url.searchParams.get('date'); if (!isDate(date)) throw bad('bad_date'); return json(res, 200, await availability(date, { ignoreBookingId: url.searchParams.get('ignore') || null })); }
+    if (p === '/admin/api/bookings' && req.method === 'POST') {
+      const b = await readJson(req);
+      let customerId = b.customerId ? Number(b.customerId) : null;
+      if (!customerId) {
+        const nc = b.customer || {}; const name = String(nc.name || '').trim().slice(0, 80), phone = String(nc.phone || '').trim().slice(0, 30), email = String(nc.email || '').trim().slice(0, 120);
+        if (!name || digits(phone).length < 8) throw bad('customer_required');
+        const existing = (await db.q(`select id from customers where regexp_replace(phone,'\\D','','g') = $1 limit 1`, [digits(phone)])).rows[0];
+        customerId = existing ? existing.id : (await db.q('insert into customers (name, phone, email) values ($1,$2,$3) returning id', [name, phone, email])).rows[0].id;
+      }
+      if (!isDate(b.date) || !isTime(b.time)) throw bad('bad_slot');
+      const payment = String(b.payment || 'unpaid'), amount = payment === 'pack' ? 0 : Math.max(0, Number(b.amount) || 0);
+      const id = await createBooking({ customerId, minutes: Number(b.minutes), date: b.date, time: b.time, payment, amount, therapistId: b.therapistId ? Number(b.therapistId) : null, healthNotes: String(b.healthNotes || '').slice(0, 2000), source: 'staff', actor });
+      return json(res, 201, { booking: bookingOut(await getBooking(id)) });
+    }
+    if ((m = /^\/admin\/api\/bookings\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await getBooking(m[1]); const body = await readJson(req);
+      if ('therapistId' in body) { await db.q('update bookings set therapist_id=$1 where id=$2', [body.therapistId ? Number(body.therapistId) : null, b.id]); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'assigned', actor, { therapistId: body.therapistId || null }]); }
+      if (body.date && body.time) await rescheduleBooking(b, body.date, body.time, actor, { staff: true });
+      if (body.status === 'cancelled') await cancelBooking(b, actor, { staff: true });
+      else if (body.status === 'completed' || body.status === 'no_show') { if (b.status !== 'confirmed') throw bad('not_confirmed'); await db.q('update bookings set status=$1 where id=$2', [body.status, b.id]); await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, body.status, actor]); }
+      if ('payment' in body || 'amount' in body) await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [body.payment ?? null, body.amount != null ? Number(body.amount) : null, b.id]);
+      return json(res, 200, { booking: bookingOut(await getBooking(b.id)) });
+    }
+    if (p === '/admin/api/customers' && req.method === 'GET') {
+      const qs = String(url.searchParams.get('q') || '').trim();
+      const rows = (await db.q(`select c.id, c.name, c.phone, c.email, c.created_at,
+          (select count(*) from bookings b where b.customer_id=c.id and b.status='completed') as visits,
+          (select count(*) from bookings b where b.customer_id=c.id and b.status='confirmed' and b.starts_at > now()) as upcoming,
+          (select coalesce(sum(remaining),0) from packs p where p.customer_id=c.id) as credits,
+          (select max(starts_at) from bookings b where b.customer_id=c.id and b.status<>'cancelled') as last_at,
+          (select min(starts_at) from bookings b where b.customer_id=c.id and b.status='confirmed' and b.starts_at > now()) as next_at
+        from customers c where $1 = '' or c.name ilike '%'||$1||'%' or regexp_replace(c.phone,'\\D','','g') like '%'||regexp_replace($1,'\\D','','g')||'%' or c.email ilike '%'||$1||'%'
+        order by greatest(coalesce((select max(starts_at) from bookings b where b.customer_id=c.id), c.created_at), c.created_at) desc limit 200`, [qs])).rows;
+      return json(res, 200, { customers: rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, email: r.email, visits: Number(r.visits), upcoming: Number(r.upcoming), credits: Number(r.credits), lastAt: r.last_at, nextAt: r.next_at, createdAt: r.created_at })) });
+    }
+    if ((m = /^\/admin\/api\/customers\/(\d+)$/.exec(p))) {
+      const c = (await db.q('select * from customers where id=$1', [m[1]])).rows[0]; if (!c) throw new ApiError(404, 'not_found');
+      if (req.method === 'PATCH') {
+        const b = await readJson(req);
+        const r = await db.q('update customers set name=coalesce($1,name), phone=coalesce($2,phone), email=coalesce($3,email), internal_notes=coalesce($4,internal_notes), health_notes=coalesce($5,health_notes) where id=$6 returning *',
+          [b.name != null ? String(b.name).trim().slice(0, 80) : null, b.phone != null ? String(b.phone).trim().slice(0, 30) : null, b.email != null ? String(b.email).trim().slice(0, 120) : null, b.internalNotes != null ? String(b.internalNotes).slice(0, 5000) : null, b.healthNotes != null ? String(b.healthNotes).slice(0, 2000) : null, c.id]);
+        Object.assign(c, r.rows[0]);
+      }
+      const bookings = (await db.q(`${BOOKING_SQL} where b.customer_id=$1 order by b.starts_at desc`, [c.id])).rows.map(bookingOut);
+      const packs = await packsOf(c.id);
+      const ledger = (await db.q(`select l.*, p.ref as pack_ref, b.ref as booking_ref from pack_ledger l join packs p on p.id=l.pack_id left join bookings b on b.id=l.booking_id where p.customer_id=$1 order by l.created_at desc`, [c.id])).rows;
+      return json(res, 200, { customer: { id: c.id, name: c.name, phone: c.phone, email: c.email, healthNotes: c.health_notes, internalNotes: c.internal_notes, google: !!c.google_sub, createdAt: c.created_at }, bookings, packs, ledger });
+    }
+    if ((m = /^\/admin\/api\/customers\/(\d+)\/packs$/.exec(p)) && req.method === 'POST') {
+      const b = await readJson(req); const total = Number(b.total);
+      const svc = (await db.q('select * from services where minutes=$1', [Number(b.minutes)])).rows[0];
+      if (!svc || ![5, 10].includes(total)) throw bad('bad_pack');
+      const price = b.price != null ? Number(b.price) : (total === 5 ? svc.price_pack5 : svc.price_pack10);
+      const r = await db.q('insert into packs (customer_id, service_id, total, remaining, price, payment, note) values ($1,$2,$3,$3,$4,$5,$6) returning id', [m[1], svc.id, total, price || 0, String(b.payment || ''), String(b.note || '').slice(0, 500)]);
+      await db.q('insert into pack_ledger (pack_id, delta, note, actor) values ($1,$2,$3,$4)', [r.rows[0].id, total, '購買套票', actor]);
+      return json(res, 201, { packs: await packsOf(m[1]) });
+    }
+    if ((m = /^\/admin\/api\/packs\/(\d+)\/adjust$/.exec(p)) && req.method === 'POST') {
+      const b = await readJson(req); const delta = Math.trunc(Number(b.delta));
+      if (!delta || Math.abs(delta) > 20) throw bad('bad_delta');
+      const r = await db.q('update packs set remaining = greatest(0, remaining + $1) where id=$2 returning customer_id', [delta, m[1]]);
+      if (!r.rows[0]) throw new ApiError(404, 'not_found');
+      await db.q('insert into pack_ledger (pack_id, delta, note, actor) values ($1,$2,$3,$4)', [m[1], delta, String(b.note || '手動調整').slice(0, 300), actor]);
+      return json(res, 200, { packs: await packsOf(r.rows[0].customer_id) });
+    }
+    return false;
+  }
+
+  return async function handle(req, res, url) {
+    const p = url.pathname;
+    const isCustomer = p === '/api' || p.startsWith('/api/'), isAdmin = p.startsWith('/admin/api/');
+    if (!isCustomer && !isAdmin) return false;
+    if (!db.isReady()) { json(res, 503, { error: 'db_not_ready', detail: db.lastError() }); return true; }
+    try {
+      const handled = isAdmin ? await adminRoutes(req, res, url, p) : await customerRoutes(req, res, url, p);
+      if (handled === false) json(res, 404, { error: 'not_found' });
+    } catch (e) {
+      if (e instanceof ApiError) json(res, e.status, { error: e.code, detail: e.detail });
+      else { console.error('api error', p, e); json(res, 500, { error: 'server_error' }); }
+    }
+    return true;
+  };
+}
+
+module.exports = { createApi, upsertGoogleCustomer, hkDate, hkTime };

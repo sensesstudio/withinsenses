@@ -3,13 +3,31 @@
 (() => {
 'use strict';
 
-const DUR = [
+let DUR = [
   { id: 30, mins: 30, label: '30 分鐘', area: '肩頸', first: 250, single: 280, pack5: 1225, pack10: 2150 },
   { id: 45, mins: 45, label: '45 分鐘', area: '肩頸', first: 350, single: 380, pack5: 1650, pack10: 2900 },
   { id: 60, mins: 60, label: '60 分鐘', area: '全身', first: 600, single: 650, pack5: 2825, pack10: 5000 },
   { id: 90, mins: 90, label: '90 分鐘', area: '全身', first: 800, single: 850, pack5: 3700, pack10: 6550 },
 ];
-const OPEN = 660, CLOSE = 1200, STEP = 30;
+let OPEN = 660, CLOSE = 1200, STEP = 30, ADVANCE = 14, CANCEL_HOURS = 12;
+let LIVE = false;            // true = 已接資料庫，時段／預約／套票來自伺服器
+const SLOTS = {};            // date -> {slots:[{time,max,booked,past}]}
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, status: r.status });
+  return j;
+}
+const ERR = { slot_taken: '此時段剛被預約，請選其他時間', within_cancel_window: '預約時間 12 小時內不能取消，只可改期', same_day_only: '預約時間 12 小時內只可改至當日其他時段', no_pack_credit: '套票餘額不足', profile_incomplete: '請先填寫姓名、電話及電郵', payment_not_ready: '網上付款即將開通，暫時只接受套票扣減', in_past: '此時段已過', outside_hours: '此時段不在營業時間內', login_required: '請先登入' };
+const errMsg = e => ERR[e.code] || '暫時未能完成，請再試一次';
+const dKeyIdx = i => dKey(addDays(TODAY, i));
+function loadSlots(dateIdx, ignoreId) {
+  const key = dKeyIdx(dateIdx) + (ignoreId ? ':' + ignoreId : '');
+  if (SLOTS[key]) return Promise.resolve(SLOTS[key]);
+  return api('/api/availability?date=' + dKeyIdx(dateIdx) + (ignoreId ? '&ignore=' + ignoreId : '')).then(r => { SLOTS[key] = r; render(); return r; }).catch(() => { SLOTS[key] = { slots: [], error: true }; render(); flash('未能載入時段，請稍後再試'); return null; });
+}
+const slotsFor = (dateIdx, ignoreId) => SLOTS[dKeyIdx(dateIdx) + (ignoreId ? ':' + ignoreId : '')];
+const clearSlots = () => { for (const k in SLOTS) delete SLOTS[k]; };
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const pad = n => String(n).padStart(2, '0');
 const mToT = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
@@ -40,6 +58,7 @@ const S = {
   rescheduleId: null, cancelId: null, toast: '', doneRef: '', donePay: '', doneTotal: '', creditsUsed: 0,
   user: null, afterLogin: 'details', profileForced: false, calOpen: false, loginPhone: '', otp: '', googleSheet: false,
   rememberCard: true, savedCard: null, promo: '', promoApplied: '', termsOk: false, buyPack: null, ownedPacks: [], payFrom: 'packs', packsFrom: 'book',
+  live: { upcoming: [], past: [] }, busy: false,
   bookings: [
     { id: 'SS-2391', date: addDays(TODAY, 5), time: '14:30', dur: 60, status: 'upcoming', bought: addDays(TODAY, -2) },
     { id: 'SS-2210', date: addDays(TODAY, -19), time: '11:00', dur: 30, status: 'past', bought: addDays(TODAY, -21) },
@@ -52,11 +71,14 @@ function flash(msg) { clearTimeout(toastTimer); S.toast = msg; render(); toastTi
 function set(patch) { Object.assign(S, patch); render(); }
 
 /* ---------- 衍生資料 ---------- */
+function liveCredits(mins) { return (S.user && S.user.packs || []).filter(p => (!mins || p.minutes === mins) && p.remaining > 0).reduce((n, p) => n + p.remaining, 0); }
 function derive() {
-  const credits = Math.max(0, 3 - S.creditsUsed);
+  if (LIVE) { P.newClient = S.user ? !!S.user.newClient : true; }
+  const credits = LIVE ? liveCredits(S.dur) : Math.max(0, 3 - S.creditsUsed);
+  const hasPack = LIVE ? (S.dur ? credits > 0 : liveCredits() > 0) : P.hasPack;
   const selDate = addDays(TODAY, S.dateIdx), selKey = dKey(selDate);
-  const resBooking = S.rescheduleId ? S.bookings.find(b => b.id === S.rescheduleId) : null;
-  const resDur = resBooking ? DUR.find(o => o.id === resBooking.dur) : null;
+  const resBooking = S.rescheduleId ? (LIVE ? S.live.upcoming.find(b => b.id === S.rescheduleId) : S.bookings.find(b => b.id === S.rescheduleId)) : null;
+  const resDur = resBooking ? DUR.find(o => o.id === (LIVE ? resBooking.minutes : resBooking.dur)) : null;
   const needMins = resDur ? resDur.mins : 30;
   const slotM = S.slot ? tToM(S.slot) : null;
   const dur = DUR.find(o => o.id === S.dur);
@@ -65,12 +87,12 @@ function derive() {
   const saved = S.savedCard || (P.hasSavedCard ? { brand: 'Visa', last4: '4242' } : null);
   const bp = S.buyPack, bpDur = bp ? DUR.find(o => o.id === bp.dur) : null;
   const bpTotal = bp ? (bp.n === 5 ? bpDur.pack5 : bpDur.pack10) : 0;
-  const pay = S.pay || (!bp && P.hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
-  const usePack = !bp && P.hasPack && pay === 'pack' && credits > 0;
+  const pay = S.pay || (!bp && hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
+  const usePack = !bp && hasPack && pay === 'pack' && credits > 0;
   const promoOn = !bp && !!S.promoApplied && !usePack && price > 0;
   const total = bp ? bpTotal : usePack ? 0 : price - (promoOn ? 50 : 0);
   const methods = [
-    ...(P.hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
+    ...(hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
     ...(saved ? [{ id: 'saved', label: saved.brand + ' •••• ' + saved.last4, meta: '已儲存' }] : []),
     { id: 'card', label: saved ? '使用其他卡' : '信用卡', meta: 'Visa · Mastercard' },
     { id: 'apple', label: 'Apple Pay', meta: '' },
@@ -80,8 +102,13 @@ function derive() {
   const payCta = usePack ? '確認預約' : pay === 'saved' ? '一按付款 ' + money(total) : pay === 'apple' ? 'Apple Pay 付款 ' + money(total) : '確認付款 ' + money(total);
   const emailOk = /^\S+@\S+\.\S+$/.test(S.email.trim());
   const profileOk = S.phone.replace(/\D/g, '').length >= 8 && emailOk;
-  return { credits, selDate, selKey, resBooking, resDur, needMins, slotM, dur, price, endTime, saved, bp, bpDur, bpTotal, pay, usePack, promoOn, total, methods, payLabel, payCta, emailOk, profileOk };
+  return { credits, hasPack, selDate, selKey, resBooking, resDur, needMins, slotM, dur, price, endTime, saved, bp, bpDur, bpTotal, pay, usePack, promoOn, total, methods, payLabel, payCta, emailOk, profileOk };
 }
+
+/* ---------- 伺服器資料 ---------- */
+const liveToView = b => ({ id: b.id, ref: b.ref, dur: b.minutes, minutes: b.minutes, time: b.time, end: b.end, status: b.status, payment: b.payment, amount: b.amount, date: new Date(b.date + 'T12:00:00'), dateStr: b.date });
+function loadMine() { return api('/api/bookings').then(r => { S.live = { upcoming: r.upcoming.map(liveToView), past: r.past.map(liveToView) }; render(); }).catch(() => {}); }
+function refreshMe() { return api('/api/me').then(r => { if (r.user) { S.user = { ...S.user, ...r.user }; render(); } }).catch(() => {}); }
 
 /* ---------- 動作 ---------- */
 function login(user) {
@@ -93,7 +120,7 @@ function login(user) {
 }
 function fromServer(u) { const saved = loadProfile(u); return { ...u, name: saved.name || u.name || '', phone: saved.phone || '', email: saved.email || u.email }; }
 const A = {
-  pickDay: i => set({ dateIdx: +i, slot: null }),
+  pickDay: i => { set({ dateIdx: +i, slot: null }); if (LIVE) loadSlots(+i, S.rescheduleId); },
   pickSlot: t => set({ slot: t }),
   goPacks: () => set({ screen: 'packs', packsFrom: S.screen }),
   packsBack: () => set({ screen: S.packsFrom || 'book' }),
@@ -103,20 +130,37 @@ const A = {
   goDuration: () => set({ screen: 'duration' }),
   pickDur: id => set({ dur: +id }),
   goDetails: () => set(S.user ? { screen: 'details' } : { screen: 'login', afterLogin: 'details' }),
-  goPay: () => { persistProfile(); set({ screen: 'pay', buyPack: null }); },
+  goPay: () => {
+    if (LIVE && S.user && S.user.id) { set({ busy: true }); api('/api/me', { method: 'PUT', body: { name: S.name, phone: S.phone, email: S.email, healthNotes: S.notes } }).then(r => set({ busy: false, user: { ...S.user, ...r.user }, screen: 'pay', buyPack: null })).catch(e => { set({ busy: false }); flash(errMsg(e)); }); return; }
+    persistProfile(); set({ screen: 'pay', buyPack: null });
+  },
   goMine: () => {
     const d = derive();
     if (!S.user) set({ screen: 'login', afterLogin: 'mine' });
     else if (!d.profileOk) { set({ screen: 'profile', profileForced: true, cancelId: null }); flash('請先填寫電話及電郵'); }
-    else set({ screen: 'mine', cancelId: null });
+    else { set({ screen: 'mine', cancelId: null }); if (LIVE) loadMine(); }
   },
   goProfile: () => set({ screen: 'profile', cancelId: null }),
   goHistory: () => { if (!derive().profileOk) flash('請先填寫電話及電郵'); else set({ screen: 'history', cancelId: null }); },
   profileBack: () => { if (derive().profileOk) set({ screen: 'book', rescheduleId: null, cancelId: null }); else flash('請先填寫電話及電郵'); },
-  saveProfile: () => { if (!derive().profileOk) return; set({ user: { ...S.user, name: S.name, phone: S.phone, email: S.email }, screen: S.profileForced ? 'mine' : 'profile', profileForced: false }); persistProfile(); flash('已儲存'); },
+  saveProfile: () => {
+    if (!derive().profileOk) return;
+    const after = () => { set({ user: { ...S.user, name: S.name, phone: S.phone, email: S.email }, screen: S.profileForced ? 'mine' : 'profile', profileForced: false }); flash('已儲存'); };
+    if (LIVE && S.user && S.user.id) api('/api/me', { method: 'PUT', body: { name: S.name, phone: S.phone, email: S.email } }).then(r => { S.user = { ...S.user, ...r.user }; after(); if (S.screen === 'mine') loadMine(); }).catch(e => flash(errMsg(e)));
+    else { persistProfile(); after(); }
+  },
   nextFromBook: () => {
-    if (!S.slot) return;
+    if (!S.slot || S.busy) return;
     const d = derive();
+    if (d.resBooking && LIVE) {
+      const when = dLabel(d.selDate) + ' ' + S.slot;
+      set({ busy: true });
+      api('/api/bookings/' + d.resBooking.id + '/reschedule', { method: 'POST', body: { date: dKey(d.selDate), time: S.slot } })
+        .then(() => { clearSlots(); return loadMine(); })
+        .then(() => { set({ busy: false, rescheduleId: null, slot: null, screen: 'mine' }); flash('已改期至 ' + when); })
+        .catch(e => { set({ busy: false }); clearSlots(); loadSlots(S.dateIdx, S.rescheduleId); flash(errMsg(e)); });
+      return;
+    }
     if (d.resBooking) {
       const bookings = S.bookings.map(b => b.id === d.resBooking.id ? { ...b, date: d.selDate, time: S.slot } : b);
       set({ bookings, rescheduleId: null, slot: null, screen: 'mine' });
@@ -141,6 +185,12 @@ const A = {
   closeCal: () => set({ calOpen: false }),
   pickCal: i => {
     i = +i; const d = addDays(TODAY, i);
+    if (LIVE) {
+      set({ dateIdx: i, calOpen: false });
+      loadSlots(i).then(r => { const sl = r && r.slots.find(x => x.time === S.slot); const dur = DUR.find(o => o.id === S.dur);
+        if (!sl || sl.max < (dur ? dur.mins : 30)) { set({ slot: null, screen: 'book' }); flash('該時段當日已滿，請重新選擇時間'); } });
+      return;
+    }
     const free = S.slot && hash(dKey(d) + S.slot) % 4 !== 0 && !(i === 0 && tToM(S.slot) <= NOW_MIN);
     if (free) set({ dateIdx: i, calOpen: false });
     else { set({ dateIdx: i, slot: null, calOpen: false, screen: 'book' }); flash('該時段當日已滿，請重新選擇時間'); }
@@ -166,19 +216,34 @@ const A = {
       flash('已購買 ' + d.bp.n + ' 次套票（示範）');
       return;
     }
-    if (!S.termsOk) return;
+    if (!S.termsOk || S.busy) return;
+    if (LIVE && d.usePack) {
+      set({ busy: true });
+      api('/api/bookings', { method: 'POST', body: { date: dKey(d.selDate), time: S.slot, minutes: S.dur, payment: 'pack', healthNotes: S.notes } })
+        .then(r => { clearSlots(); set({ busy: false, user: { ...S.user, ...r.user }, pay: null, termsOk: false, doneRef: r.booking.ref, donePay: '套票扣減 1 次', doneTotal: '$0', screen: 'done' }); })
+        .catch(e => { set({ busy: false }); flash(errMsg(e)); if (e.code === 'slot_taken') { clearSlots(); set({ screen: 'book', slot: null }); loadSlots(S.dateIdx); } });
+      return;
+    }
     const id = 'SS-' + (2400 + S.bookings.length);
     set({ user: S.user ? { ...S.user, name: S.name, phone: S.phone, email: S.email } : S.user,
       savedCard: d.pay === 'card' && S.rememberCard ? { brand: 'Visa', last4: '4242' } : S.savedCard, pay: null,
       bookings: [...S.bookings, { id, date: d.selDate, time: S.slot, dur: S.dur, status: 'upcoming', bought: TODAY, paid: d.usePack ? '套票扣減 1 次' : money(d.total), method: d.usePack ? '套票' : d.payLabel }],
       doneRef: id, donePay: d.payLabel, doneTotal: money(d.total), creditsUsed: S.creditsUsed + (d.usePack ? 1 : 0), termsOk: false, screen: 'done' });
   },
-  addCalendar: () => flash('已加入日曆（示範）'),
-  reschedule: id => { const b = S.bookings.find(x => x.id === id); set({ rescheduleId: id, screen: 'book', slot: null, dateIdx: Math.min(13, Math.max(0, Math.round((b.date - TODAY) / 864e5))) }); },
-  rebook: id => { const b = S.bookings.find(x => x.id === id); set({ screen: 'book', rescheduleId: null, slot: null, dur: b.dur }); },
+  addCalendar: () => flash('已加入日曆（即將推出）'),
+  abandonLive: () => set({ rescheduleId: null, slot: null, screen: 'mine' }),
+  reschedule: id => {
+    const b = LIVE ? S.live.upcoming.find(x => x.id === id) : S.bookings.find(x => x.id === id);
+    const idx = Math.min(ADVANCE - 1, Math.max(0, Math.round((addDays(b.date, 0) - TODAY) / 864e5)));
+    set({ rescheduleId: id, screen: 'book', slot: null, dateIdx: idx }); if (LIVE) loadSlots(idx, id);
+  },
+  rebook: id => { const b = LIVE ? S.live.past.find(x => x.id === id) : S.bookings.find(x => x.id === id); set({ screen: 'book', rescheduleId: null, slot: null, dur: LIVE ? b.minutes : b.dur }); },
   askCancel: id => set({ cancelId: id }),
   closeCancel: () => set({ cancelId: null }),
-  confirmCancel: () => { set({ bookings: S.bookings.filter(b => b.id !== S.cancelId), cancelId: null }); flash('已取消預約'); },
+  confirmCancel: () => {
+    if (LIVE) { const id = S.cancelId; set({ cancelId: null, busy: true }); api('/api/bookings/' + id + '/cancel', { method: 'POST' }).then(() => { clearSlots(); return loadMine(); }).then(() => { set({ busy: false }); flash('已取消預約'); refreshMe(); }).catch(e => { set({ busy: false }); flash(errMsg(e)); }); return; }
+    set({ bookings: S.bookings.filter(b => b.id !== S.cancelId), cancelId: null }); flash('已取消預約');
+  },
   noop: () => {},
 };
 
@@ -224,30 +289,36 @@ const V = {};
 
 V.book = d => {
   const days = Array.from({ length: 14 }, (_, i) => { const x = addDays(TODAY, i); return `<button class="day ${i === S.dateIdx ? 'on' : ''}" data-a="pickDay" data-arg="${i}"><div class="wd">${i === 0 ? '今日' : '週' + WD[x.getDay()]}</div><div class="d">${x.getDate()}</div></button>`; }).join('');
+  const live = LIVE ? slotsFor(S.dateIdx, S.rescheduleId) : null;
+  if (LIVE && !live) loadSlots(S.dateIdx, S.rescheduleId);
   const periods = [['上午', OPEN, 720], ['下午', 720, 1080], ['晚上', 1080, CLOSE]].map(([name, a, b]) => {
     let slots = '';
     for (let m = a; m < b; m += STEP) {
-      const t = mToT(m), booked = hash(d.selKey + t) % 4 === 0, past = S.dateIdx === 0 && m <= NOW_MIN;
-      const off = booked || past || m + d.needMins > CLOSE, on = S.slot === t;
+      const t = mToT(m);
+      let booked, past, off;
+      if (LIVE) { const sl = live && live.slots.find(x => x.time === t); booked = !!(sl && sl.booked); past = !!(sl && sl.past); off = !live || !sl || sl.max < d.needMins; }
+      else { booked = hash(d.selKey + t) % 4 === 0; past = S.dateIdx === 0 && m <= NOW_MIN; off = booked || past || m + d.needMins > CLOSE; }
+      const on = S.slot === t;
       slots += `<button class="slot ${on ? 'on' : ''} ${off ? 'off' : ''} ${booked ? 'booked' : ''}" ${off ? 'disabled' : `data-a="pickSlot" data-arg="${t}"`}>${t}</button>`;
     }
-    return `<div><div class="label" style="margin-bottom:10px">${name}</div><div class="slots">${slots}</div></div>`;
+    return slots ? `<div><div class="label" style="margin-bottom:10px">${name}</div><div class="slots">${slots}</div></div>` : '';
   }).join('');
   return `<div class="screen">
     ${top('<div style="width:44px"></div><img src="/logo.png" alt="Senses Studio" style="height:30px;opacity:.9">', '', `<button class="ic" data-a="goMine" aria-label="我的帳戶">${ICON.user}</button>`)}
     ${d.resBooking ? `<div style="margin:18px 22px 0;background:var(--blush);border-radius:16px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="font-size:12px;color:var(--espresso);line-height:1.5">改期中 · 原定 ${dLabel(d.resBooking.date)} ${d.resBooking.time} · ${d.resDur.label}</div><button class="ul" data-a="abandonReschedule" style="font-size:11px;letter-spacing:.12em;white-space:nowrap">放棄</button></div>` : ''}
+    ${LIVE && !live ? '' : ''}
     <div class="pad" style="padding-top:28px"><div class="eyebrow">Recovery massage</div><h1>選擇時間</h1><p class="sub">先揀日期及時段，下一步再選擇療程長度。</p>
       <div style="margin-top:12px"><button class="ul" data-a="goPacks">查看價目表</button></div></div>
-    <div class="pad" style="padding-top:26px;display:flex;align-items:baseline;justify-content:space-between"><div class="serif" style="font-size:20px;color:var(--espresso)">${d.selDate.getFullYear()} 年 ${d.selDate.getMonth() + 1} 月</div><div style="font-size:11px;color:var(--fg3)">未來 14 日</div></div>
+    <div class="pad" style="padding-top:26px;display:flex;align-items:baseline;justify-content:space-between"><div class="serif" style="font-size:20px;color:var(--espresso)">${d.selDate.getFullYear()} 年 ${d.selDate.getMonth() + 1} 月</div><div style="font-size:11px;color:var(--fg3)">未來 ${ADVANCE} 日</div></div>
     <div class="days">${days}</div>
-    <div class="pad" style="padding-top:16px;display:flex;flex-direction:column;gap:22px">${periods}</div>
+    <div class="pad" style="padding-top:16px;display:flex;flex-direction:column;gap:22px">${LIVE && !live ? '<p class="sub" style="text-align:center;color:var(--fg3)">載入時段中…</p>' : periods || '<p class="sub" style="text-align:center;color:var(--fg3)">當日已滿或已過營業時間</p>'}</div>
     <div class="pad" style="padding-top:34px"><div class="label">價目表</div>
       <div class="pricebox"><table><thead><tr><th scope="col" style="text-align:left">療程</th><th scope="col" class="first">首次</th><th scope="col">單次</th><th scope="col">5 次</th><th scope="col">10 次</th></tr></thead><tbody>
       ${packRows().map(r => `<tr><th scope="row">${r.o.label}<span>${r.o.area}</span></th><td class="first">$${r.o.first}</td><td>$${r.o.single}</td><td><span class="buy" data-a="buyPack" data-arg="${r.o.id}:5">${r.e5}</span></td><td style="font-weight:400"><span class="buy" data-a="buyPack" data-arg="${r.o.id}:10">${r.e10}</span></td></tr>`).join('')}
       </tbody></table></div>
       <p style="margin:10px 2px 0;font-size:11px;line-height:1.7;color:var(--taupe)">5 次及 10 次為套票的每次價，點價錢可購買套票。<button class="ul" data-a="goPacks" style="font-size:11px">查看套票總價</button></p></div>
     <div style="flex:1;min-height:24px"></div>
-    <div class="cta">${S.slot ? `<div class="sum">${dLabel(d.selDate)} · ${S.slot}</div>` : ''}${btn(d.resBooking ? '確認新時間' : '下一步', 'nextFromBook', { disabled: !S.slot })}</div>
+    <div class="cta">${S.slot ? `<div class="sum">${dLabel(d.selDate)} · ${S.slot}</div>` : ''}${btn(d.resBooking ? '確認新時間' : '下一步', 'nextFromBook', { disabled: !S.slot || S.busy })}</div>
   </div>`;
 };
 
@@ -278,8 +349,9 @@ V.otp = () => `<div class="screen">${top(backBtn('goLogin'), '驗證碼', spacer
   <div class="cta">${btn('驗證並繼續', 'verifyOtp', { disabled: S.otp.length < 6 })}</div></div>`;
 
 V.duration = d => {
+  const liveSl = LIVE && S.slot ? (slotsFor(S.dateIdx) || { slots: [] }).slots.find(x => x.time === S.slot) : null;
   const cards = DUR.map(o => {
-    const fit = d.slotM === null || d.slotM + o.mins <= CLOSE, on = S.dur === o.id;
+    const fit = LIVE ? (!S.slot || (liveSl ? o.mins <= liveSl.max : d.slotM + o.mins <= CLOSE)) : (d.slotM === null || d.slotM + o.mins <= CLOSE), on = S.dur === o.id;
     return `<div class="card pick ${on ? 'sel' : ''} ${fit ? '' : 'off'}" ${fit ? `data-a="pickDur" data-arg="${o.id}"` : ''}>
       <div><div class="serif" style="font-size:26px;color:var(--espresso);line-height:1.1">${o.label}</div><div style="font-size:12px;color:var(--fg3);margin-top:6px">${o.area}${fit ? '' : ' · 此時段時間不足'}</div></div>
       <div style="text-align:right;flex:none"><div class="serif" style="font-size:26px;color:var(--espresso);line-height:1.1">$${P.newClient ? o.first : o.single}</div><div style="font-size:11px;color:var(--fg3);margin-top:6px">${P.newClient ? '首次體驗價 · 原價 <span style="text-decoration:line-through">$' + o.single + '</span>' : '單次'}</div></div></div>`;
@@ -326,7 +398,7 @@ V.details = d => {
         ${field({ label: '健康及注意事項（選填）', model: 'notes', area: true, ph: '例如懷孕、舊患、皮膚敏感，或想特別加強的位置' })}
       </div></div>
     <div style="flex:1;min-height:24px"></div>
-    <div class="cta">${btn('前往付款', 'goPay', { disabled: !(S.name.trim() && d.profileOk) })}</div></div>`;
+    <div class="cta">${btn('前往付款', 'goPay', { disabled: !(S.name.trim() && d.profileOk) || S.busy })}</div></div>`;
 };
 
 V.pay = d => {
@@ -361,14 +433,15 @@ V.pay = d => {
           <div data-a="toggleTerms" style="display:flex;align-items:center;gap:12px;cursor:pointer;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)"><div class="check ${S.termsOk ? 'on' : ''}">${ICON.tick}</div><div style="font-size:13px;color:var(--espresso);font-weight:400">我已閱讀並同意以上預約條款</div></div></div>`}
     </div>
     <div style="flex:1;min-height:24px"></div>
-    <div class="cta">${btn(d.payCta, 'confirmPay', { disabled: !bp && !S.termsOk })}</div></div>`;
+    ${LIVE && !d.usePack ? '<p class="sub" style="margin:16px 22px 0;font-size:12px;color:var(--rust)">網上信用卡付款即將開通。暫時只有套票客人可以在網上完成預約，其他客人請 WhatsApp 9881 0801 預約。</p>' : ''}
+    <div class="cta">${btn(d.payCta, 'confirmPay', { disabled: (!bp && !S.termsOk) || S.busy || (LIVE && !bp && !d.usePack) })}</div></div>`;
 };
 
 V.done = d => `<div class="screen">
   <div style="padding:80px 30px 0;text-align:center;position:relative"><img src="/submark.png" alt="" style="position:absolute;left:50%;top:10px;height:220px;transform:translateX(-50%);opacity:.07;pointer-events:none">
     <div style="width:56px;height:56px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto;position:relative">${ICON.tick.replace('width="14" height="14"', 'width="24" height="24"').replace('stroke-width:2', 'stroke-width:1.5')}</div>
     <h1 style="margin:24px 0 10px;position:relative">預約已確認</h1><p class="sub" style="position:relative">多謝你，${esc(S.name)}。我們會在預約前一天經 WhatsApp 提醒你。</p>
-    <p class="sub" style="position:relative;margin-top:10px;font-size:12px;color:var(--rust)">示範版本：這不是真正的預約，沒有收款，亦不會通知店舖。</p></div>
+    ${LIVE && S.donePay === '套票扣減 1 次' ? '' : '<p class="sub" style="position:relative;margin-top:10px;font-size:12px;color:var(--rust)">示範版本：這不是真正的預約，沒有收款，亦不會通知店舖。</p>'}</div>
   <div class="card" style="margin:30px 22px 0;border-radius:24px;padding:20px 22px;border:1px solid var(--border);box-shadow:none;display:flex;flex-direction:column;gap:10px">
     ${kv('預約編號', `<span style="letter-spacing:.06em">${S.doneRef}</span>`)}${kv('療程', d.dur ? d.dur.label + ' · ' + d.dur.area : '')}${kv('日期', dLabel(d.selDate))}${kv('時間', S.slot + ' – ' + d.endTime)}${kv('已付', S.doneTotal + ' · ' + S.donePay)}</div>
   <div style="flex:1;min-height:24px"></div>
@@ -384,6 +457,18 @@ V.profile = d => `<div class="screen">${top(backBtn('profileBack'), '我的資�
   <div class="cta">${btn('儲存', 'saveProfile', { disabled: !d.profileOk })}</div></div>`;
 
 V.history = d => {
+  if (LIVE) {
+    const packs = (S.user && S.user.packs) || [];
+    const purchases = [...packs.map(p => ({ t: new Date(p.purchasedAt), title: p.total + ' 次套票 · ' + p.minutes + ' 分鐘 ' + p.area, ref: p.ref, amount: p.price ? money(p.price) : '—', method: '' })),
+      ...S.live.past.concat(S.live.upcoming).filter(b => b.payment).map(b => ({ t: b.date, title: b.minutes + ' 分鐘 · ' + (DUR.find(o => o.id === b.minutes) || {}).area, ref: b.ref, amount: b.payment === 'pack' ? '套票扣減 1 次' : b.amount ? money(b.amount) : '—', method: b.payment === 'pack' ? '套票' : '' }))].sort((a, b) => b.t - a.t);
+    return `<div class="screen">${top(backBtn('goBookFresh'), '套票及紀錄', '<button class="lnk" data-a="signOut">登出</button>')}${tabs('history', d)}
+      <div class="pad" style="padding-top:26px"><div class="label">我的套票</div>
+        ${packs.map(p => packCard(p.minutes + ' 分鐘 · ' + p.area + ' · ' + p.total + ' 次套票', p.remaining, p.total, '已用 ' + (p.total - p.remaining) + ' 次 · 購買日期 ' + ymd(new Date(p.purchasedAt)) + (p.expiresAt ? ' · 有效期至 ' + ymd(new Date(p.expiresAt)) : ''))).join('')}
+        ${packs.length ? '' : '<p class="sub" style="margin-top:14px">暫時未有套票。<button class="ul" data-a="goPacks" style="font-size:13px">查看套票價目</button></p>'}
+        <div class="label" style="margin-top:32px">購買紀錄</div>
+        <div style="margin-top:4px">${purchases.map(r => `<div class="line"><div style="flex:1;min-width:0"><div class="serif" style="font-size:16px;color:var(--espresso);line-height:1.25">${r.title}</div><div style="font-size:12px;color:var(--fg3);margin-top:4px">${ymd(r.t)} · ${r.ref}</div></div><div style="text-align:right;flex:none"><div style="font-size:13px;color:var(--espresso);font-weight:400">${r.amount}</div><div style="font-size:11px;color:var(--fg3);margin-top:4px">${r.method}</div></div></div>`).join('') || '<p class="sub" style="margin-top:14px">暫時未有紀錄。</p>'}</div></div>
+      <div style="flex:1;min-height:60px"></div></div>`;
+  }
   const purchases = S.bookings.map(b => { const o = DUR.find(x => x.id === b.dur), byPack = P.hasPack && b.dur === 60;
     return { t: b.bought || b.date, title: o.label + ' · ' + o.area, ref: b.id, amount: b.paid || (byPack ? '套票扣減 1 次' : '$' + (b.firstVisit ? o.first : o.single)), method: b.method || (byPack ? '套票' : 'Visa •••• 4242') }; });
   if (P.hasPack) purchases.push({ t: addDays(TODAY, -50), title: '5 次套票 · 60 分鐘 全身', ref: 'PK-0318', amount: money(DUR[2].pack5), method: 'Visa •••• 4242' });
@@ -401,12 +486,13 @@ V.history = d => {
 };
 
 V.mine = d => {
-  const fmt = b => { const o = DUR.find(x => x.id === b.dur); return { ...b, o, end: mToT(tToM(b.time) + o.mins) }; };
-  const upcoming = S.bookings.filter(b => b.status === 'upcoming').sort((a, b) => a.date - b.date || a.time.localeCompare(b.time)).map(fmt);
-  const past = S.bookings.filter(b => b.status === 'past').map(fmt);
-  const cancelB = S.bookings.find(b => b.id === S.cancelId);
+  const fmt = b => { const o = DUR.find(x => x.id === b.dur) || { label: b.dur + ' 分鐘', area: '', mins: b.dur }; return { ...b, o, end: b.end || mToT(tToM(b.time) + o.mins) }; };
+  const upcoming = (LIVE ? S.live.upcoming : S.bookings.filter(b => b.status === 'upcoming').sort((a, b) => a.date - b.date || a.time.localeCompare(b.time))).map(fmt);
+  const past = (LIVE ? S.live.past : S.bookings.filter(b => b.status === 'past')).map(fmt);
+  const cancelB = (LIVE ? S.live.upcoming : S.bookings).find(b => b.id === S.cancelId);
+  const livePacks = LIVE ? ((S.user && S.user.packs) || []).filter(p => p.remaining > 0) : [];
   return `<div class="screen">${top(backBtn('goBookFresh'), '我的預約', '<button class="lnk" data-a="signOut">登出</button>')}${tabs('mine', d)}
-    ${P.hasPack ? `<div class="pad" style="padding-top:10px">${packCard('Recovery · 5-session pack', d.credits, 0, '有效期至 2027 年 6 月 9 日 · 付款時選「套票扣減」')}</div>` : ''}
+    ${LIVE ? livePacks.map(p => `<div class="pad" style="padding-top:10px">${packCard(p.minutes + ' 分鐘 · ' + p.area + ' · ' + p.total + ' 次套票', p.remaining, 0, (p.expiresAt ? '有效期至 ' + ymd(new Date(p.expiresAt)) + ' · ' : '') + '付款時選「套票扣減」')}</div>`).join('') : P.hasPack ? `<div class="pad" style="padding-top:10px">${packCard('Recovery · 5-session pack', d.credits, 0, '有效期至 2027 年 6 月 9 日 · 付款時選「套票扣減」')}</div>` : ''}
     <div class="pad" style="padding-top:26px"><div class="label">即將到來</div>
       ${upcoming.length ? '' : '<p class="sub" style="margin-top:14px">暫時未有預約。</p>'}
       <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${upcoming.map(b => `<div class="card"><div style="display:flex;gap:16px;align-items:center">
@@ -447,17 +533,30 @@ root.addEventListener('input', e => {
 });
 render();
 
-// 啟動：讀取伺服器上的登入狀態（Google）
-fetch('/api/me', { cache: 'no-store' }).then(r => r.json()).then(({ user, google }) => {
-  CFG.google = !!google;
+// 啟動：讀取設定（價目、營業時間）及登入狀態
+(async () => {
+  try { const st = await api('/api/status'); CFG.google = !!st.google; } catch {}
+  try {
+    const cfg = await api('/api/config');
+    LIVE = true;
+    DUR = cfg.services.map(s => ({ id: s.minutes, mins: s.minutes, label: s.label, area: s.area, first: s.first, single: s.single, pack5: s.pack5, pack10: s.pack10 }));
+    OPEN = tToM(cfg.hours.open); CLOSE = tToM(cfg.hours.close); STEP = cfg.hours.step; ADVANCE = cfg.hours.advanceDays; CANCEL_HOURS = cfg.policy.cancelHours;
+    document.querySelector('.demo-bar') && (document.querySelector('.demo-bar').innerHTML = '網上信用卡付款即將開通 · 查詢及預約 WhatsApp <a href="https://wa.me/85298810801">9881 0801</a>');
+    // 今日已沒有可選時段（例如已過營業時間）就跳去明天
+    const first = await loadSlots(S.dateIdx);
+    if (first && !first.slots.some(x => x.max >= 30) && S.dateIdx === 0) { S.dateIdx = 1; loadSlots(1); }
+  } catch { LIVE = false; }
+  let me = null; try { me = await api('/api/me'); } catch {}
   if (Q.get('auth_error')) flash('Google 登入未完成，請再試一次');
-  if (user) {
+  if (me && me.user) {
     let resume = null;
     try { resume = JSON.parse(sessionStorage.getItem('ws_resume')); sessionStorage.removeItem('ws_resume'); } catch {}
-    const u = fromServer(user);
+    const u = LIVE ? { ...me.user, provider: 'google' } : fromServer(me.user);
     if (resume && Q.get('signed_in')) { Object.assign(S, resume); login(u); }
-    else set({ user: u, name: u.name, phone: u.phone, email: u.email });
+    else set({ user: u, name: u.name, phone: u.phone, email: u.email, notes: u.healthNotes || '' });
+    if (LIVE) loadMine();
   }
   if (Q.has('signed_in') || Q.has('auth_error')) { Q.delete('signed_in'); Q.delete('auth_error'); history.replaceState(null, '', location.pathname + (Q.toString() ? '?' + Q : '')); }
-}).catch(() => {});
+  render();
+})();
 })();

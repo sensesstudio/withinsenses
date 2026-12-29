@@ -1,139 +1,205 @@
-/* 後台示範資料與畫面。第 2 階段接資料庫後，這裡的 DEMO 會換成 API。 */
+/* 後台：所有資料來自 /admin/api/*（資料庫）。*/
 window.WS = (() => {
 'use strict';
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); x.setHours(0, 0, 0, 0); return x; };
-const TODAY = addDays(new Date(), 0);
-const md = d => (d.getMonth() + 1) + '月' + d.getDate() + '日';
-const mdw = d => md(d) + '（' + WD[d.getDay()] + '）';
 const tToM = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const mToT = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
-const DUR = { 30: '肩頸', 45: '肩頸', 60: '全身', 90: '全身' };
-const money = n => '$' + n.toLocaleString('en-US');
+const money = n => '$' + Number(n || 0).toLocaleString('en-US');
+const D = s => new Date(s + 'T12:00:00');                       // 'YYYY-MM-DD' -> 當地中午，避免時區偏移
+const key = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const addDays = (s, n) => { const x = D(s); x.setDate(x.getDate() + n); return key(x); };
+const md = s => { const d = D(s); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; };
+const mdw = s => md(s) + '（' + WD[D(s).getDay()] + '）';
+const ymd = s => { const d = new Date(s); return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日'; };
+const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', card: '信用卡（網上）', first: '首次體驗價' };
+const payLabel = b => (PAY[b.payment] || b.payment || '—') + (b.amount ? ' · ' + money(b.amount) : '');
+const STATUS = { confirmed: '已確認', completed: '已完成', cancelled: '已取消', no_show: '缺席' };
+const $ = id => document.getElementById(id);
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { location.href = '/admin/login'; throw new Error('login'); }
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
+  return j;
+}
+const ERR = { slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
+let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
+const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
+let META = null; const meta = async () => META || (META = await api('/admin/api/meta'));
+const today = () => { const d = new Date(); return key(d); };
+const monday = s => addDays(s, -((D(s).getDay() + 6) % 7));
+const thClass = (b, meta) => b.therapistId ? 'T' + Math.max(0, meta.therapists.findIndex(t => String(t.id) === String(b.therapistId))) % 2 : 'none';
 
-const CLIENTS = {
-  'c-001': { name: '陳嘉欣', phone: '+852 9123 4567', email: 'kayan.chan@gmail.com', login: 'Google', pack: { title: '60 分鐘 · 全身 · 5 次套票', total: 5, left: 3, bought: '12月25日' }, firstVisit: '2026 年 11 月 10 日', notes: '', tags: ['套票客戶'] },
-  'c-002': { name: '李慧敏', phone: '+852 9234 5678', email: 'wm.lee@example.com', login: '電話', pack: null, firstVisit: '2026 年 10 月 2 日', notes: '', tags: [] },
-  'c-003': { name: '黃子晴', phone: '+852 9345 6789', email: 'tc.wong@example.com', login: 'Google', pack: null, firstVisit: '2026 年 12 月 1 日', notes: '右肩舊患，避免過重力度。', tags: [] },
-  'c-004': { name: '張美玲', phone: '+852 9456 7890', email: 'ml.cheung@example.com', login: '電話', pack: null, firstVisit: '2026 年 12 月 15 日', notes: '', tags: ['首次客'] },
-  'c-005': { name: '林凱婷', phone: '+852 9567 8901', email: 'ht.lam@example.com', login: 'Google', pack: null, firstVisit: '2026 年 11 月 20 日', notes: '', tags: [] },
-  'c-006': { name: '何詠琪', phone: '+852 9678 9012', email: 'wk.ho@example.com', login: '電話', pack: null, firstVisit: '2026 年 9 月 8 日', notes: '', tags: [] },
-};
-// 以本週（週一起）為基準的示範預約：dow 0=週一 … 6=週日
-const WEEK = [
-  { dow: 0, time: '11:30', dur: 30, c: 'c-002', th: 'A', ref: 'SS-2398', pay: '$280 · Visa' },
-  { dow: 0, time: '14:30', dur: 60, c: 'c-001', th: '', ref: 'SS-2403', pay: '套票扣減 1 次' },
-  { dow: 0, time: '17:00', dur: 90, c: 'c-003', th: 'B', ref: 'SS-2401', pay: '$850 · Apple Pay' },
-  { dow: 1, time: '12:00', dur: 45, c: 'c-004', th: 'A', ref: 'SS-2405', pay: '$350 · 首次' },
-  { dow: 1, time: '18:00', dur: 60, c: 'c-005', th: 'A', ref: 'SS-2406', pay: '$650 · Visa' },
-  { dow: 2, time: '13:00', dur: 60, c: 'c-006', th: 'B', ref: 'SS-2407', pay: '$650 · Alipay HK' },
-  { dow: 2, time: '15:30', dur: 30, c: 'c-002', th: 'B', ref: 'SS-2408', pay: '$280 · Visa' },
-  { dow: 3, time: '11:00', dur: 90, c: 'c-003', th: 'A', ref: 'SS-2409', pay: '$850 · Visa' },
-  { dow: 3, time: '16:00', dur: 45, c: 'c-005', th: '', ref: 'SS-2410', pay: '$380 · Visa' },
-  { dow: 4, time: '14:30', dur: 60, c: 'c-001', th: 'A', ref: 'SS-2411', pay: '套票扣減 1 次' },
-  { dow: 5, time: '11:00', dur: 60, c: 'c-004', th: 'B', ref: 'SS-2412', pay: '$650 · Visa' },
-  { dow: 5, time: '12:30', dur: 60, c: 'c-006', th: 'B', ref: 'SS-2413', pay: '$650 · Visa' },
-  { dow: 5, time: '15:00', dur: 90, c: 'c-002', th: 'A', ref: 'SS-2414', pay: '$850 · Visa' },
-  { dow: 6, time: '13:30', dur: 30, c: 'c-005', th: 'A', ref: 'SS-2415', pay: '$280 · Visa' },
-];
-const monday = d => addDays(d, -((d.getDay() + 6) % 7));
-const THERAPISTS = ['未編配', '治療師 A', '治療師 B'];
+/* ---------- 時段選擇器（新增／改期共用） ---------- */
+async function slotOptions(date, minutes, ignoreId) {
+  const r = await api('/admin/api/availability?date=' + date + (ignoreId ? '&ignore=' + ignoreId : ''));
+  return r.slots.filter(s => s.max >= minutes).map(s => s.time);
+}
 
+/* ---------- 預約日曆 ---------- */
 function calendar() {
-  let weekOff = 0, sel = WEEK[1], assign = {};
-  const $ = id => document.getElementById(id);
-  const draw = () => {
-    const mon = addDays(monday(TODAY), weekOff * 7), sun = addDays(mon, 6);
-    $('range').textContent = md(mon) + ' – ' + md(sun);
-    const events = WEEK.map(e => ({ ...e, th: assign[e.ref] ?? e.th, date: addDays(mon, e.dow) }));
-    $('n-week').textContent = events.length;
-    $('n-today').textContent = events.filter(e => e.date.getTime() === TODAY.getTime()).length;
-    $('n-un').textContent = events.filter(e => !e.th).length;
+  let weekStart = monday(today()), sel = null, data = null, mode = 'view'; // mode: view | new | move
+  let preNew = new URLSearchParams(location.search).get('new'); if (preNew) { mode = 'new'; history.replaceState(null, '', '/admin'); }
+  const draw = async () => {
+    const M = await meta();
+    data = await api('/admin/api/calendar?from=' + weekStart + '&days=7');
+    const evs = data.bookings;
+    $('range').textContent = md(weekStart) + ' – ' + md(addDays(weekStart, 6));
+    $('n-week').textContent = evs.filter(e => e.status === 'confirmed').length;
+    $('n-today').textContent = evs.filter(e => e.date === data.today && e.status === 'confirmed').length;
+    $('n-un').textContent = evs.filter(e => !e.therapistId && e.status === 'confirmed').length;
+    const open = tToM(M.hours.open), close = tToM(M.hours.close), H = (close - open) / 60;
     let h = '<div></div>';
-    for (let i = 0; i < 7; i++) { const d = addDays(mon, i), today = d.getTime() === TODAY.getTime(); h += `<div class="dh"><small>週${WD[d.getDay()]}${today ? ' · 今日' : ''}</small><b class="${today ? 'today' : ''}">${d.getDate()}</b></div>`; }
-    h += '<div class="hours">' + Array.from({ length: 10 }, (_, i) => `<div style="top:${i * 60}px">${11 + i}:00</div>`).join('') + '</div>';
+    for (let i = 0; i < 7; i++) { const d = addDays(weekStart, i), t = d === data.today; h += `<div class="dh"><small>週${WD[D(d).getDay()]}${t ? ' · 今日' : ''}</small><b class="${t ? 'today' : ''}">${D(d).getDate()}</b></div>`; }
+    h += `<div class="hours" style="height:${H * 60}px">` + Array.from({ length: H + 1 }, (_, i) => `<div style="top:${i * 60}px">${mToT(open + i * 60)}</div>`).join('') + '</div>';
     for (let i = 0; i < 7; i++) {
-      const d = addDays(mon, i);
-      h += `<div class="col ${d.getTime() === TODAY.getTime() ? 'today' : ''}">` + events.filter(e => e.dow === i).map(e => {
-        const top = tToM(e.time) - 660, hgt = e.dur;
-        const cls = e.th ? e.th : 'none';
-        return `<a href="#" class="ev ${cls} ${e.ref === sel.ref ? 'sel' : ''}" data-ref="${e.ref}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'}">
-          <div style="white-space:nowrap"><b>${e.time}</b> ${esc(CLIENTS[e.c].name)}</div>${hgt >= 45 ? `<div class="m">${e.dur} 分鐘</div>` : ''}${hgt >= 60 ? (e.th ? `<div class="m">治療師 ${e.th}</div>` : '<div class="u">未編配</div>') : ''}</a>`;
+      const d = addDays(weekStart, i);
+      h += `<div class="col ${d === data.today ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}">` + evs.filter(e => e.date === d).map(e => {
+        const top = tToM(e.time) - open, hgt = e.minutes, done = e.status !== 'confirmed';
+        return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'};${done ? 'opacity:.5' : ''}">
+          <div style="white-space:nowrap"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${e.minutes} 分鐘${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}</a>`;
       }).join('') + '</div>';
     }
     $('grid').innerHTML = h;
-    const e = events.find(x => x.ref === sel.ref) || events[0], c = CLIENTS[e.c];
-    $('detail').innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px"><div class="label">已選預約</div><span class="badge"><i></i>已付款</span></div>
-      <h2 class="serif" style="font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">${esc(c.name)}</h2><div class="muted">${esc(c.phone)}</div>
-      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.dur} 分鐘 · ${DUR[e.dur]}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${mToT(tToM(e.time) + e.dur)}`], ['付款', e.pay], ['來源', '網上預約']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
-      <div class="sec"><div class="field"><label for="th">治療師</label><select id="th">${THERAPISTS.map((t, i) => `<option value="${i ? t.slice(-1) : ''}" ${(e.th || '') === (i ? t.slice(-1) : '') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        ${e.th ? '' : '<p class="warnp">此預約尚未編配治療師。</p>'}</div>
-      <div class="sec"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin-top:8px">${c.notes ? esc(c.notes) : '客人未有填寫。'}</p></div>
-      <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec sm" disabled title="第 2 階段製作">改期</button><button class="btn ghost sm" disabled title="第 2 階段製作">取消預約</button></div>
-      <p class="note">預約時間 12 小時前可免費改期或取消；12 小時內只可改期。</p>
-      <a href="/admin/clients/${e.c}" class="ul" style="display:inline-block;margin-top:16px">查看客戶檔案</a>`;
-    $('th').onchange = ev => { assign[e.ref] = ev.target.value; draw(); };
-    $('grid').querySelectorAll('.ev').forEach(a => a.onclick = ev => { ev.preventDefault(); sel = WEEK.find(x => x.ref === a.dataset.ref); draw(); });
+    $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${i % 2 ? '--almond' : '--blush'})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span><span style="margin-left:auto">私人房一間 · 同一時段只可接一個預約</span>';
+    $('grid').querySelectorAll('.ev').forEach(a => a.onclick = ev => { ev.preventDefault(); sel = evs.find(x => String(x.id) === a.dataset.id); mode = 'view'; drawDetail(); });
+    if (sel) sel = evs.find(x => String(x.id) === String(sel.id)) || null;
+    drawDetail();
   };
-  $('prev').onclick = () => { weekOff--; draw(); };
-  $('next').onclick = () => { weekOff++; draw(); };
-  draw();
+  const drawDetail = async () => {
+    const M = await meta(), box = $('detail');
+    if (mode === 'new') return drawNew(box, M);
+    if (!sel) { box.innerHTML = `<div class="label">已選預約</div><p class="note" style="font-size:13px;margin-top:14px">點日曆上的預約查看詳情，或按「新增預約」替客人落單。</p>`; return; }
+    const e = sel;
+    if (mode === 'move') return drawMove(box, M, e);
+    box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px"><div class="label">已選預約</div><span class="badge" ${e.status !== 'confirmed' ? 'style="background:var(--sand);color:var(--taupe)"' : ''}><i></i>${STATUS[e.status]}</span></div>
+      <h2 class="serif" style="font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">${esc(e.customer)}</h2><div class="muted">${esc(e.phone)}</div>
+      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' : '網上預約']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+      <div class="sec"><div class="field"><label for="th">治療師</label><select id="th" ${e.status !== 'confirmed' ? 'disabled' : ''}><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}" ${String(t.id) === String(e.therapistId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+        ${e.therapistId || e.status !== 'confirmed' ? '' : '<p class="warnp">此預約尚未編配治療師。</p>'}</div>
+      <div class="sec"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin-top:8px">${e.healthNotes ? esc(e.healthNotes) : '客人未有填寫。'}</p></div>
+      ${e.status === 'confirmed' ? `<div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec sm" id="b-move">改期</button><button class="btn sec sm" id="b-done">已完成</button><button class="btn ghost sm" id="b-noshow">缺席</button><button class="btn ghost sm" id="b-cancel">取消預約</button></div>
+      <p class="note">客人自行取消限預約 12 小時前；員工在此操作不受限制。取消會退回套票次數。</p>` : ''}
+      <a href="/admin/clients/${e.customerId}" class="ul" style="display:inline-block;margin-top:16px">查看客戶檔案</a>`;
+    const patch = body => api('/admin/api/bookings/' + e.id, { method: 'PATCH', body }).then(draw).catch(fail);
+    $('th').onchange = ev => patch({ therapistId: ev.target.value || null });
+    if ($('b-move')) { $('b-move').onclick = () => { mode = 'move'; drawDetail(); }; $('b-done').onclick = () => patch({ status: 'completed' }); $('b-noshow').onclick = () => confirm('標記為缺席？') && patch({ status: 'no_show' });
+      $('b-cancel').onclick = () => confirm(`取消 ${e.customer} ${mdw(e.date)} ${e.time} 的預約？`) && patch({ status: 'cancelled' }); }
+  };
+  const drawMove = async (box, M, e) => {
+    box.innerHTML = `<div class="label">改期 · ${e.ref}</div><h2 class="serif" style="font-weight:400;font-size:24px;color:var(--espresso);margin:10px 0 4px">${esc(e.customer)}</h2><div class="muted">原定 ${mdw(e.date)} ${e.time} · ${e.minutes} 分鐘</div>
+      <div class="kvs"><div class="field"><label for="mv-date">新日期</label><input id="mv-date" type="date" value="${e.date}" min="${today()}"></div><div class="field"><label for="mv-time">新時間</label><select id="mv-time"></select></div></div>
+      <div style="margin-top:20px;display:flex;gap:8px"><button class="btn sm" id="mv-ok">確認改期</button><button class="btn ghost sm" id="mv-x">返回</button></div>`;
+    const fill = async () => { const opts = await slotOptions($('mv-date').value, e.minutes, e.id).catch(() => []); $('mv-time').innerHTML = opts.map(t => `<option ${t === e.time ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; };
+    $('mv-date').onchange = fill; await fill();
+    $('mv-x').onclick = () => { mode = 'view'; drawDetail(); };
+    $('mv-ok').onclick = () => { if (!$('mv-time').value) return; api('/admin/api/bookings/' + e.id, { method: 'PATCH', body: { date: $('mv-date').value, time: $('mv-time').value } }).then(() => { mode = 'view'; toast('已改期'); draw(); }).catch(fail); };
+  };
+  const drawNew = async (box, M) => {
+    box.innerHTML = `<div class="label">新增預約（員工代訂）</div>
+      <div class="kvs" style="margin-top:14px">
+        <div class="field"><label for="n-q">客人</label><input id="n-q" placeholder="搜尋姓名或電話；找不到會新增客人" autocomplete="off"><div id="n-hits" style="margin-top:6px;display:flex;flex-direction:column;gap:4px"></div></div>
+        <div id="n-newc"><div class="field"><label for="n-name">姓名</label><input id="n-name"></div><div class="field"><label for="n-phone">電話</label><input id="n-phone" placeholder="+852"></div><div class="field"><label for="n-email">電郵（選填）</label><input id="n-email"></div></div>
+        <div class="field"><label for="n-svc">療程</label><select id="n-svc">${M.services.map(s => `<option value="${s.minutes}">${s.label} · ${s.area}</option>`).join('')}</select></div>
+        <div class="field"><label for="n-date">日期</label><input id="n-date" type="date" value="${today()}" min="${today()}"></div>
+        <div class="field"><label for="n-time">時間</label><select id="n-time"></select></div>
+        <div class="field"><label for="n-th">治療師</label><select id="n-th"><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="n-pay">付款</label><select id="n-pay">${['cash', 'card_in_store', 'payme', 'fps', 'pack', 'unpaid'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
+        <div class="field" id="n-amt-w"><label for="n-amt">金額（$）</label><input id="n-amt" type="number" min="0" step="1"></div>
+        <div class="field"><label for="n-notes">健康及注意事項</label><textarea id="n-notes" style="height:70px"></textarea></div>
+      </div>
+      <div style="margin-top:20px;display:flex;gap:8px"><button class="btn sm" id="n-ok">建立預約</button><button class="btn ghost sm" id="n-x">返回</button></div>`;
+    let picked = null;
+    const svc = () => M.services.find(s => String(s.minutes) === $('n-svc').value);
+    const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; };
+    const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; if (p !== 'pack') $('n-amt').value = s.single; };
+    $('n-svc').onchange = () => { fillTime(); fillAmt(); }; $('n-date').onchange = fillTime; $('n-pay').onchange = fillAmt;
+    await fillTime(); fillAmt();
+    let t; $('n-q').oninput = () => { clearTimeout(t); picked = null; $('n-newc').style.display = ''; const q = $('n-q').value.trim(); if (q.length < 2) { $('n-hits').innerHTML = ''; return; }
+      t = setTimeout(async () => { const r = await api('/admin/api/customers?q=' + encodeURIComponent(q)); $('n-hits').innerHTML = r.customers.slice(0, 6).map(c => `<button type="button" class="btn sec sm" style="justify-content:flex-start" data-id="${c.id}">${esc(c.name)} · ${esc(c.phone)}${c.credits ? ' · 套票餘 ' + c.credits : ''}</button>`).join('');
+        $('n-hits').querySelectorAll('button').forEach(b => b.onclick = () => { picked = r.customers.find(c => String(c.id) === b.dataset.id); $('n-q').value = picked.name + ' · ' + picked.phone; $('n-hits').innerHTML = ''; $('n-newc').style.display = 'none'; }); }, 250); };
+    if (preNew) { const cid = preNew; preNew = null; api('/admin/api/customers/' + cid).then(r => { picked = r.customer; $('n-q').value = picked.name + ' · ' + picked.phone; $('n-newc').style.display = 'none'; }).catch(() => {}); }
+    $('n-x').onclick = () => { mode = 'view'; drawDetail(); };
+    $('n-ok').onclick = () => {
+      if (!$('n-time').value) return toast('請選時間');
+      const body = { date: $('n-date').value, time: $('n-time').value, minutes: svc().minutes, therapistId: $('n-th').value || null, payment: $('n-pay').value, amount: Number($('n-amt').value) || 0, healthNotes: $('n-notes').value };
+      if (picked) body.customerId = picked.id; else body.customer = { name: $('n-name').value, phone: $('n-phone').value, email: $('n-email').value };
+      api('/admin/api/bookings', { method: 'POST', body }).then(r => { mode = 'view'; sel = r.booking; weekStart = monday(r.booking.date); toast('已建立 ' + r.booking.ref); draw(); }).catch(fail);
+    };
+  };
+  $('prev').onclick = () => { weekStart = addDays(weekStart, -7); draw().catch(fail); };
+  $('next').onclick = () => { weekStart = addDays(weekStart, 7); draw().catch(fail); };
+  $('new').onclick = () => { mode = 'new'; drawDetail(); };
+  draw().catch(e => { fail(e); $('detail').innerHTML = `<p class="warnp">${ERR[e.code] || '未能載入'}${e.detail ? '：' + esc(e.detail) : ''}</p>`; });
 }
 
+/* ---------- 客戶列表 ---------- */
 function clients() {
-  const rows = document.getElementById('rows'), q = document.getElementById('q');
-  const visits = { 'c-001': 2, 'c-002': 6, 'c-003': 1, 'c-004': 0, 'c-005': 3, 'c-006': 4 };
-  const draw = () => {
-    const s = (q.value || '').trim().toLowerCase();
-    rows.innerHTML = Object.entries(CLIENTS).filter(([, c]) => !s || c.name.includes(s) || c.phone.replace(/\s/g, '').includes(s.replace(/\s/g, ''))).map(([id, c]) => {
-      const next = WEEK.filter(e => e.c === id).map(e => addDays(monday(TODAY), e.dow)).sort((a, b) => a - b)[0];
-      return `<tr><th scope="row"><a href="/admin/clients/${id}">${esc(c.name)}</a></th><td>${esc(c.phone)}</td><td>${visits[id]} 次</td><td>${c.pack ? c.pack.left + ' 次' : '<span class="muted">—</span>'}</td><td>${next ? mdw(next) : '<span class="muted">—</span>'}</td><td>${c.tags.length ? `<span class="badge blush">${c.tags[0]}</span>` : '<span class="muted">一般</span>'}</td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="muted">沒有符合的客戶。</td></tr>';
+  const rows = $('rows'), q = $('q'); let t;
+  const draw = async () => {
+    const r = await api('/admin/api/customers?q=' + encodeURIComponent(q.value.trim()));
+    rows.innerHTML = r.customers.map(c => `<tr><th scope="row"><a href="/admin/clients/${c.id}">${esc(c.name || '（未填姓名）')}</a></th><td>${esc(c.phone)}</td><td>${c.visits} 次</td><td>${c.credits ? c.credits + ' 次' : '<span class="muted">—</span>'}</td><td>${c.nextAt ? mdw(key(new Date(c.nextAt))) : c.lastAt ? '<span class="muted">' + mdw(key(new Date(c.lastAt))) + '</span>' : '<span class="muted">—</span>'}</td><td>${c.credits ? '<span class="badge blush">套票客戶</span>' : c.visits === 0 ? '<span class="badge outline">新客</span>' : '<span class="muted">一般</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">沒有符合的客戶。</td></tr>';
   };
-  q.oninput = draw; draw();
+  q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); };
+  draw().catch(fail);
 }
 
+/* ---------- 客戶檔案 ---------- */
 function client() {
-  const id = location.pathname.split('/').pop(), c = CLIENTS[id], m = document.getElementById('client');
-  if (!c) { m.innerHTML = '<h1 class="pg">找不到此客戶</h1><p class="note" style="font-size:13px"><a href="/admin/clients">返回客戶列表</a></p>'; return; }
-  const mon = monday(TODAY);
-  const hist = WEEK.filter(e => e.c === id).map(e => ({ ...e, date: addDays(mon, e.dow) }));
-  const past = id === 'c-001' ? [
-    { date: addDays(TODAY, -21), time: '11:00', dur: 30, th: 'B', status: '已完成', pay: '$280' },
-    { date: addDays(TODAY, -49), time: '18:30', dur: 60, th: 'A', status: '已完成', pay: '$600 · 首次' }] : [];
-  const rows = [...hist.map(e => ({ ...e, status: e.date.getTime() === TODAY.getTime() ? '今日' : e.date > TODAY ? '已確認' : '已完成' })), ...past];
-  const purchases = id === 'c-001' ? [['12月25日', '5 次套票 · 60 分鐘 全身', 'PK-0318', '$2,825', 'Visa •••• 4242'], ['12月6日', '30 分鐘 · 肩頸 · 單次', 'SS-2210', '$280', 'Visa •••• 4242'], ['11月7日', '60 分鐘 · 全身 · 首次體驗價', 'SS-2144', '$600', 'Visa •••• 4242']] : hist.map(e => [md(addDays(e.date, -3)), `${e.dur} 分鐘 · ${DUR[e.dur]} · 單次`, e.ref, e.pay.split(' · ')[0], e.pay.split(' · ')[1] || 'Visa']);
-  const spent = purchases.reduce((s, r) => s + Number(r[3].replace(/[^\d]/g, '')), 0);
-  m.innerHTML = `<div class="crumb"><a href="/admin/clients">客戶</a> / ${esc(c.name)}</div>
-    <div style="margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px">
-      <div style="display:flex;align-items:center;gap:20px"><div class="avatar" aria-hidden="true">${esc(c.name[0])}</div><div><h1 class="pg" style="margin:0">${esc(c.name)}<span class="demo-tag">示範資料</span></h1>
-        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">${c.tags.map(t => `<span class="badge blush">${t}</span>`).join('')}<span class="badge outline">${c.login} 登入</span></div></div></div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec" disabled title="第 2 階段製作">編輯資料</button><button class="btn" disabled title="第 2 階段製作">新增預約</button></div></div>
-    <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:14px">
-      <div class="tile"><div>已完成到訪</div><div>${rows.filter(r => r.status === '已完成').length} 次</div></div><div class="tile"><div>即將到來</div><div>${rows.filter(r => r.status !== '已完成').length} 個預約</div></div>
-      <div class="tile"><div>累計消費</div><div>${money(spent)}</div></div><div class="tile"><div>套票餘額</div><div>${c.pack ? c.pack.left + ' 次' : '—'}</div></div></div>
-    <div class="grid2">
-      <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:24px">
-        <section class="panel"><h2>預約紀錄</h2><div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col">日期</th><th scope="col">時間</th><th scope="col">療程</th><th scope="col">治療師</th><th scope="col">狀態</th><th scope="col">付款</th></tr></thead><tbody>
-          ${rows.sort((a, b) => b.date - a.date).map(r => `<tr><th scope="row">${mdw(r.date)}</th><td>${r.time} – ${mToT(tToM(r.time) + r.dur)}</td><td>${r.dur} 分鐘 · ${DUR[r.dur]}</td><td class="${r.th ? '' : 'warn'}">${r.th ? '治療師 ' + r.th : '未編配'}</td><td class="${r.status === '已完成' ? 'muted' : 'ok'}">${r.status}</td><td>${esc(r.pay)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">未有預約。</td></tr>'}
-        </tbody></table></div></section>
-        <section class="panel"><h2>購買紀錄</h2><div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col">購買日期</th><th scope="col">項目</th><th scope="col">編號</th><th scope="col">金額</th><th scope="col">付款方式</th></tr></thead><tbody>
-          ${purchases.map(r => `<tr><th scope="row">${r[0]}</th><td>${r[1]}</td><td style="letter-spacing:.04em">${r[2]}</td><td style="font-weight:400">${r[3]}</td><td>${r[4]}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">未有購買紀錄。</td></tr>'}
-        </tbody></table></div></section>
-      </div>
-      <div style="flex:1 1 300px;max-width:380px;display:flex;flex-direction:column;gap:24px">
-        <section class="panel"><div class="label">聯絡資料</div><div class="kvs" style="margin-top:14px">
-          <div class="kv"><span>電話</span><span>${esc(c.phone)}</span></div><div class="kv"><span>電郵</span><span style="overflow-wrap:anywhere">${esc(c.email)}</span></div><div class="kv"><span>提醒方式</span><span>WhatsApp 及電郵</span></div><div class="kv"><span>首次到訪</span><span>${c.firstVisit}</span></div></div></section>
-        ${c.pack ? `<section class="pack" style="margin:0;border-radius:16px"><div class="ey">${c.pack.title}</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:10px"><div class="serif" style="font-size:44px;line-height:1">${c.pack.left}</div><div style="font-size:12px;opacity:.85">次餘額 · 共 ${c.pack.total} 次</div></div>
-          <div class="dots">${Array.from({ length: c.pack.total }, (_, i) => `<i style="opacity:${i < c.pack.left ? 1 : .25}"></i>`).join('')}</div>
-          <div style="font-size:12px;opacity:.8;margin-top:12px;line-height:1.7">已用 ${c.pack.total - c.pack.left} 次 · 購買日期 ${c.pack.bought}<br>有效期 [待定]</div>
-          <button class="btn sm" style="margin-top:20px;background:transparent;border-color:rgba(245,239,234,.5);color:var(--cream)" disabled title="第 2 階段製作">調整次數</button></section>` : ''}
-        <section class="panel"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin:8px 0 20px">${c.notes ? esc(c.notes) : '客人未有填寫。'}</p>
-          <div class="field"><label for="memo">內部備註</label><textarea id="memo" placeholder="只有員工看到，例如偏好力度、舊患位置" style="height:150px"></textarea><div class="hint">示範版本：備註不會儲存。</div></div></section>
-      </div>
-    </div>`;
+  const id = location.pathname.split('/').pop(), m = $('client');
+  const draw = async () => {
+    const M = await meta();
+    const { customer: c, bookings, packs, ledger } = await api('/admin/api/customers/' + id);
+    const done = bookings.filter(b => b.status === 'completed'), up = bookings.filter(b => b.status === 'confirmed' && new Date(b.date + 'T' + b.end + ':00+08:00') > new Date());
+    const spent = bookings.filter(b => b.status !== 'cancelled').reduce((s, b) => s + (b.amount || 0), 0) + packs.reduce((s, p) => s + (p.price || 0), 0);
+    const credits = packs.reduce((s, p) => s + p.remaining, 0);
+    const purchases = [...packs.map(p => ({ t: p.purchasedAt, title: p.total + ' 次套票 · ' + p.minutes + ' 分鐘 ' + p.area, ref: p.ref, amount: money(p.price), method: '' })),
+      ...bookings.filter(b => b.status !== 'cancelled' && b.payment).map(b => ({ t: b.createdAt, title: b.minutes + ' 分鐘 · ' + b.area, ref: b.ref, amount: b.payment === 'pack' ? '套票扣減 1 次' : money(b.amount), method: PAY[b.payment] || b.payment }))].sort((a, b) => new Date(b.t) - new Date(a.t));
+    m.innerHTML = `<div class="crumb"><a href="/admin/clients">客戶</a> / ${esc(c.name)}</div>
+      <div style="margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px">
+        <div style="display:flex;align-items:center;gap:20px"><div class="avatar" aria-hidden="true">${esc((c.name || '客')[0])}</div><div><h1 class="pg" style="margin:0">${esc(c.name || '（未填姓名）')}</h1>
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">${credits ? '<span class="badge blush">套票客戶</span>' : ''}<span class="badge outline">${c.google ? 'Google 登入' : '員工建立'}</span></div></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec" id="c-edit">編輯資料</button><a class="btn" href="/admin?new=${c.id}" style="text-decoration:none">新增預約</a></div></div>
+      <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:14px">
+        <div class="tile"><div>已完成到訪</div><div>${done.length} 次</div></div><div class="tile"><div>即將到來</div><div>${up.length} 個預約</div></div>
+        <div class="tile"><div>累計消費</div><div>${money(spent)}</div></div><div class="tile"><div>套票餘額</div><div>${credits ? credits + ' 次' : '—'}</div></div></div>
+      <div class="grid2">
+        <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:24px">
+          <section class="panel"><h2>預約紀錄</h2><div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col">日期</th><th scope="col">時間</th><th scope="col">療程</th><th scope="col">治療師</th><th scope="col">狀態</th><th scope="col">付款</th></tr></thead><tbody>
+            ${bookings.map(b => `<tr><th scope="row">${mdw(b.date)}</th><td>${b.time} – ${b.end}</td><td>${b.minutes} 分鐘 · ${b.area}</td><td class="${b.therapist || b.status !== 'confirmed' ? '' : 'warn'}">${b.therapist ? esc(b.therapist) : b.status === 'confirmed' ? '未編配' : '—'}</td><td class="${b.status === 'confirmed' ? 'ok' : 'muted'}">${STATUS[b.status]}</td><td>${payLabel(b)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">未有預約。</td></tr>'}
+          </tbody></table></div></section>
+          <section class="panel"><h2>購買紀錄</h2><div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col">日期</th><th scope="col">項目</th><th scope="col">編號</th><th scope="col">金額</th><th scope="col">付款方式</th></tr></thead><tbody>
+            ${purchases.map(r => `<tr><th scope="row">${md(key(new Date(r.t)))}</th><td>${r.title}</td><td style="letter-spacing:.04em">${r.ref}</td><td style="font-weight:400">${r.amount}</td><td>${r.method}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">未有購買紀錄。</td></tr>'}
+          </tbody></table></div></section>
+        </div>
+        <div style="flex:1 1 300px;max-width:380px;display:flex;flex-direction:column;gap:24px">
+          <section class="panel" id="c-contact"><div class="label">聯絡資料</div><div class="kvs" style="margin-top:14px">
+            <div class="kv"><span>電話</span><span>${esc(c.phone) || '—'}</span></div><div class="kv"><span>電郵</span><span style="overflow-wrap:anywhere">${esc(c.email) || '—'}</span></div><div class="kv"><span>首次建立</span><span>${ymd(c.createdAt)}</span></div></div></section>
+          ${packs.map(p => `<section class="pack" style="margin:0;border-radius:16px"><div class="ey">${p.minutes} 分鐘 · ${p.area} · ${p.total} 次套票 · ${p.ref}</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:10px"><div class="serif" style="font-size:44px;line-height:1">${p.remaining}</div><div style="font-size:12px;opacity:.85">次餘額 · 共 ${p.total} 次</div></div>
+            <div class="dots">${Array.from({ length: p.total }, (_, i) => `<i style="opacity:${i < p.remaining ? 1 : .25}"></i>`).join('')}</div>
+            <div style="font-size:12px;opacity:.8;margin-top:12px;line-height:1.7">已用 ${p.total - p.remaining} 次 · 購買日期 ${md(key(new Date(p.purchasedAt)))}<br>有效期 ${p.expiresAt ? '至 ' + ymd(p.expiresAt) : '[待定]'}</div>
+            <button class="btn sm adj" data-id="${p.id}" style="margin-top:20px;background:transparent;border-color:rgba(245,239,234,.5);color:var(--cream)">調整次數</button></section>`).join('')}
+          <section class="panel"><div class="label">出售套票</div><div class="kvs" style="margin-top:14px"><div class="field"><label for="pk-svc">療程</label><select id="pk-svc">${M.services.map(s => `<option value="${s.minutes}">${s.label} · ${s.area}</option>`).join('')}</select></div>
+            <div class="field"><label for="pk-n">次數</label><select id="pk-n"><option value="5">5 次</option><option value="10">10 次</option></select></div>
+            <div class="field"><label for="pk-pay">付款方式</label><select id="pk-pay">${['cash', 'card_in_store', 'payme', 'fps'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
+            <div class="field"><label for="pk-price">金額（$）</label><input id="pk-price" type="number" min="0"></div></div>
+            <button class="btn sm" id="pk-ok" style="margin-top:16px">記錄購買</button></section>
+          <section class="panel"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin:8px 0 20px">${c.healthNotes ? esc(c.healthNotes) : '客人未有填寫。'}</p>
+            <div class="field"><label for="memo">內部備註</label><textarea id="memo" placeholder="只有員工看到，例如偏好力度、舊患位置" style="height:150px">${esc(c.internalNotes)}</textarea></div><button class="btn sec sm" id="memo-ok" style="margin-top:12px">儲存備註</button>
+            ${ledger.length ? `<div class="label" style="margin-top:24px">套票異動</div><div style="margin-top:8px;font-size:12px;color:var(--taupe);line-height:1.8">${ledger.slice(0, 12).map(l => `${md(key(new Date(l.created_at)))} · ${l.pack_ref} · ${l.delta > 0 ? '+' : ''}${l.delta} · ${esc(l.note)}${l.booking_ref ? ' · ' + l.booking_ref : ''}`).join('<br>')}</div>` : ''}</section>
+        </div></div>`;
+    const pkPrice = () => { const s = M.services.find(x => String(x.minutes) === $('pk-svc').value); $('pk-price').value = $('pk-n').value === '5' ? s.pack5 : s.pack10; };
+    $('pk-svc').onchange = pkPrice; $('pk-n').onchange = pkPrice; pkPrice();
+    $('pk-ok').onclick = () => api('/admin/api/customers/' + id + '/packs', { method: 'POST', body: { minutes: Number($('pk-svc').value), total: Number($('pk-n').value), payment: $('pk-pay').value, price: Number($('pk-price').value) } }).then(() => { toast('已記錄套票'); draw(); }).catch(fail);
+    $('memo-ok').onclick = () => api('/admin/api/customers/' + id, { method: 'PATCH', body: { internalNotes: $('memo').value } }).then(() => toast('已儲存')).catch(fail);
+    m.querySelectorAll('.adj').forEach(b => b.onclick = () => { const v = prompt('調整次數（例如 -1 或 +2）'); const delta = Number(v); if (!delta) return; const note = prompt('原因（選填）') || '手動調整'; api('/admin/api/packs/' + b.dataset.id + '/adjust', { method: 'POST', body: { delta, note } }).then(() => { toast('已調整'); draw(); }).catch(fail); });
+    $('c-edit').onclick = () => { const name = prompt('姓名', c.name); if (name === null) return; const phone = prompt('電話', c.phone); if (phone === null) return; const email = prompt('電郵', c.email); if (email === null) return;
+      api('/admin/api/customers/' + id, { method: 'PATCH', body: { name, phone, email } }).then(() => { toast('已更新'); draw(); }).catch(fail); };
+  };
+  draw().catch(e => { m.innerHTML = `<h1 class="pg">未能載入客戶</h1><p class="warnp">${ERR[e.code] || e.code}${e.detail ? '：' + esc(e.detail) : ''}</p><p class="note" style="font-size:13px"><a href="/admin/clients">返回客戶列表</a></p>`; });
 }
 return { calendar, clients, client };
 })();

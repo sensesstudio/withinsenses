@@ -4,6 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const db = require('./db');
+const { createApi, upsertGoogleCustomer } = require('./api');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -75,11 +77,15 @@ function adminPage(file, user) {
 }
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
+const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS });
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
-  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady() }), 'application/json');
+  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady(), dbConfigured: db.isReady(), dbError: db.lastError() || undefined }), 'application/json');
+
+  if (p.startsWith('/admin/api/') && await api(req, res, url)) return;
 
   // ---------- 後台 ----------
   if (p === '/admin' || p.startsWith('/admin/')) {
@@ -133,17 +139,19 @@ const server = http.createServer(async (req, res) => {
       const info = await ur.json();
       if (!ur.ok || !info.sub || !info.email) return fail('userinfo: ' + JSON.stringify(info).slice(0, 200));
       if (info.email_verified === false) return fail('email not verified');
-      const user = { id: 'g:' + info.sub, provider: 'google', name: info.name || '', email: info.email, picture: info.picture || '' };
+      let user = { id: 'g:' + info.sub, provider: 'google', name: info.name || '', email: info.email };
+      if (db.isReady()) { const c = await upsertGoogleCustomer(info); user = { cid: c.id, provider: 'google', email: c.email, id: 'g:' + info.sub }; }
       return redirect(res, '/?signed_in=1', { 'Set-Cookie': [setCookie(req, 'ws_user', seal(user, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }), clear] });
     } catch (e) { return fail(e.message); }
   }
-  if (p === '/api/me') {
-    const user = readUser(req);
-    // 每次使用都延長 90 日（由最後一次使用起計）
-    const extra = user ? { 'Set-Cookie': setCookie(req, 'ws_user', seal(user, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }) } : {};
-    return send(res, 200, JSON.stringify({ user, google: googleReady() }), 'application/json', { 'Cache-Control': 'no-store', ...extra });
-  }
   if (p === '/api/logout' && req.method === 'POST') return send(res, 200, '{"ok":true}', 'application/json', { 'Set-Cookie': setCookie(req, 'ws_user', '', { maxAge: 0 }) });
+  if (p === '/api/status') return send(res, 200, JSON.stringify({ google: googleReady(), db: db.isReady(), dbError: db.lastError() }), 'application/json', { 'Cache-Control': 'no-store' });
+  if (p === '/api/me' && !db.isReady()) { // 未接資料庫時的過渡做法：只靠 cookie
+    const user = readUser(req);
+    const extra = user ? { 'Set-Cookie': setCookie(req, 'ws_user', seal(user, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }) } : {};
+    return send(res, 200, JSON.stringify({ user: user ? { ...user, provider: 'google', phone: '' } : null, db: false }), 'application/json', { 'Cache-Control': 'no-store', ...extra });
+  }
+  if (await api(req, res, url)) return;
 
   // ---------- 前台 ----------
   const rel = p === '/' ? 'index.html' : p.slice(1);
@@ -152,4 +160,5 @@ const server = http.createServer(async (req, res) => {
   serveFile(res, file, /\.(png|css|js)$/.test(file) ? { 'Cache-Control': 'public, max-age=3600' } : {});
 });
 
+db.migrate().then(ok => console.log(ok ? 'database ready' : 'running without database: ' + db.lastError()));
 server.listen(PORT, '0.0.0.0', () => console.log(`withinsenses listening on ${PORT}; admin users: ${staffUsers().length}`));

@@ -3,8 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Within Senses - Recovery Massage 預約系統",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }
