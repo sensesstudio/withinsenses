@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>登入 · Within Senses 後台</title>
+<link rel="icon" href="/submark.png">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@300;400;500&family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div class="login">
+  <form method="post" action="/admin/login" autocomplete="on">
+    <img src="/logo.png" alt="Senses Studio">
+    <div><div class="eyebrow">Within Senses · 後台</div><h1>員工登入</h1></div>
+    <!--MSG-->
+    <div class="field"><label for="u">名字</label><input id="u" name="user" required autocomplete="username" autocapitalize="off"></div>
+    <div class="field"><label for="p">密碼</label><input id="p" name="pass" type="password" required autocomplete="current-password"></div>
+    <button class="btn lg full" type="submit">登入</button>
+    <p class="note" style="text-align:center">只限 Senses Studio 員工。登入後此裝置保持登入 14 日。</p>
+  </form>
+</div>
+</body></html>

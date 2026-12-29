@@ -4,14 +4,14 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 
 ## 目前狀態
 
-**這個 repo 現在只有設計、規格，和一個「即將推出」佔位網頁，還沒有可以運作的預約系統。**
-`design/` 內的畫面全部是示範：付款、登入、資料都是假的，不能收款，也不會儲存任何客戶資料。
-佔位網頁（`server.js` 及 `public/`）只用來證明 Railway 部署流程可行，第 2 階段的程式會在這個基礎上發展。
+**這個 repo 現在有設計、規格，和一個已部署到 withinsenses.com 的前端示範版，還沒有真正的預約系統。**
+示範版把 `design/` 的畫面轉成可以在瀏覽器打開的網頁，但時段、登入、付款、紀錄全部是瀏覽器內的假資料：
+不能收款、不會儲存任何客戶資料、不會通知店舖。頁頂有「示範版本」提示。第 2 階段接上資料庫後才會變成真系統。
 
 | 階段 | 內容 | 狀態 |
 |---|---|---|
 | 1 | 設計稿及功能規格放入 repo | 完成 |
-| 1.5 | 佔位網頁接上 Railway，部署流程通 | 進行中 |
+| 1.5 | 前端示範版（預約流程及後台畫面）部署到 Railway | 完成 |
 | 2 | 資料庫及後台：服務價目、時段、預約、客戶、套票 | 未開始 |
 | 3 | 前台預約流程，接 Stripe 測試模式 | 未開始 |
 | 4 | 登入、通知電郵、取消及改期規則 | 未開始 |
@@ -20,8 +20,10 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 ## 內容
 
 ```
-package.json / server.js / public/          佔位網頁（Node，無第三方套件）
-Dockerfile / railway.json                   Railway 部署設定，健康檢查路徑 /health
+server.js                                 Node 伺服器（無第三方套件）：前台靜態頁 + /admin 員工登入
+public/index.html, app.js, app.css        客人預約流程示範版（整個流程在瀏覽器內模擬）
+admin/                                    後台示範版：登入、預約日曆、客戶列表、客戶檔案
+Dockerfile / railway.json                 Railway 部署設定，健康檢查路徑 /health
 docs/SPEC.md                              功能規格（價目、規則、流程、待決定事項）
 design/booking/booking-flow.dc.html       客人預約流程 prototype（手機）
 design/booking/email-notifications.dc.html 確認、改期、取消三封通知電郵版面
@@ -33,13 +35,35 @@ design/crm/client-profile.dc.html         後台：客戶檔案
 `.dc.html` 是 Claude Design 的畫面檔。它們需要 Claude Design 的執行環境才能顯示，直接用瀏覽器打開不會正常顯示。
 請把它們當作版面、文字和互動邏輯的參考來源，不是可以直接部署的網頁。
 
+## 網址
+
+| 網址 | 內容 |
+|---|---|
+| https://withinsenses.com | 客人預約流程（示範版） |
+| https://withinsenses.com/admin | 後台，需員工登入 |
+| https://withinsenses.com/admin/clients | 後台：客戶列表及客戶檔案 |
+
+示範開關（只供內部檢視畫面）：`/?returning=1` 非首次客價錢、`/?pack=1` 有套票的客人、`/?saved=1` 有儲存信用卡。
+
+## 後台員工帳戶
+
+員工帳戶在 Railway 的 Variables 設定，不放入 repo：
+
+| 變數 | 內容 |
+|---|---|
+| `ADMIN_USERS` | `名字:密碼,名字2:密碼2`，例如 `amy:Senses2026!,ken:另一個密碼`。名字和密碼內不可有逗號或冒號。 |
+| `SESSION_SECRET` | 任何一串長隨機文字（例如 40 個字母數字）。沒有設定的話每次重新部署所有員工都要重新登入。 |
+
+改完 Variables 後 Railway 會自動重新部署。登入後保持登入 14 日；同一 IP 連續輸錯 10 次會鎖 15 分鐘。
+這是第 2 階段之前的簡單做法；正式版會改為資料庫內的員工帳戶及權限（規格第 8 節）。
+
 ## 本機執行
 
 ```bash
-npm start
+ADMIN_USERS="test:test1234" npm start
 ```
 
-然後開 http://localhost:3000 。Railway 會自動設定 `PORT`。
+然後開 http://localhost:3000 及 http://localhost:3000/admin 。Railway 會自動設定 `PORT`。
 
 ## 開始第 2 階段之前需要
 
