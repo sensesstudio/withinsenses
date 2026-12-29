@@ -9,7 +9,15 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ADMIN_DIR = path.join(__dirname, 'admin');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const SESSION_DAYS = 14;
+const SESSION_DAYS = 14;          // 員工
+const USER_SESSION_DAYS = 90;     // 客人（規格第 4 節）
+const GOOGLE = {
+  id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '',
+  auth: process.env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
+  token: process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
+  userinfo: process.env.GOOGLE_USERINFO_URL || 'https://openidconnect.googleapis.com/v1/userinfo',
+};
+const googleReady = () => !!(GOOGLE.id && GOOGLE.secret);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 // 員工帳戶：Railway Variables 內設定 ADMIN_USERS，格式 "名字:密碼,名字2:密碼2"
@@ -20,12 +28,22 @@ function staffUsers() {
 }
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const sign = s => crypto.createHmac('sha256', SESSION_SECRET).update(s).digest('base64url');
-function makeSession(user) { const body = Buffer.from(JSON.stringify({ u: user, e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url'); return body + '.' + sign(body); }
-function readSession(req) {
-  const m = /(?:^|;\s*)ws_admin=([^;]+)/.exec(req.headers.cookie || ''); if (!m) return null;
-  const [body, sig] = m[1].split('.'); if (!body || !sig || !safeEq(sign(body), sig)) return null;
-  try { const s = JSON.parse(Buffer.from(body, 'base64url').toString()); return s.e > Date.now() ? s.u : null; } catch { return null; }
+function seal(data, days) { const body = Buffer.from(JSON.stringify({ d: data, e: Date.now() + days * 864e5 })).toString('base64url'); return body + '.' + sign(body); }
+function unseal(token) {
+  if (!token) return null;
+  const [body, sig] = token.split('.'); if (!body || !sig || !safeEq(sign(body), sig)) return null;
+  try { const s = JSON.parse(Buffer.from(body, 'base64url').toString()); return s.e > Date.now() ? s.d : null; } catch { return null; }
 }
+function cookie(req, name) { const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]+)').exec(req.headers.cookie || ''); return m ? decodeURIComponent(m[1]) : null; }
+const isHttps = req => (req.headers['x-forwarded-proto'] || '').includes('https');
+function setCookie(req, name, value, { path = '/', maxAge } = {}) {
+  return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax${maxAge != null ? '; Max-Age=' + maxAge : ''}${isHttps(req) ? '; Secure' : ''}`;
+}
+const makeSession = user => seal(user, SESSION_DAYS);
+const readSession = req => unseal(cookie(req, 'ws_admin'));
+const readUser = req => unseal(cookie(req, 'ws_user'));
+const origin = req => (isHttps(req) ? 'https' : 'http') + '://' + (req.headers['x-forwarded-host'] || req.headers.host);
+const b64url = buf => Buffer.from(buf).toString('base64url');
 const attempts = new Map(); // 簡單登入限速：每個 IP 15 分鐘內最多 10 次
 function tooMany(ip) { const now = Date.now(); const a = (attempts.get(ip) || []).filter(t => now - t < 9e5); attempts.set(ip, a); return a.length >= 10; }
 function noteAttempt(ip) { attempts.set(ip, [...(attempts.get(ip) || []), Date.now()]); }
@@ -61,7 +79,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
-  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0 }), 'application/json');
+  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady() }), 'application/json');
 
   // ---------- 後台 ----------
   if (p === '/admin' || p.startsWith('/admin/')) {
@@ -76,12 +94,11 @@ const server = http.createServer(async (req, res) => {
         const u = (form.get('user') || '').trim(), pw = form.get('pass') || '';
         const hit = users.find(x => safeEq(x.user, u) && safeEq(x.pass, pw));
         if (!hit) { noteAttempt(ip); return send(res, 401, loginPage('名字或密碼不正確。', users.length > 0), undefined, NO_STORE); }
-        const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
-        return redirect(res, '/admin', { 'Set-Cookie': `ws_admin=${makeSession(hit.user)}; Path=/admin; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}` });
+        return redirect(res, '/admin', { 'Set-Cookie': setCookie(req, 'ws_admin', makeSession(hit.user), { path: '/admin', maxAge: SESSION_DAYS * 86400 }) });
       }
       return send(res, 200, loginPage('', users.length > 0), undefined, NO_STORE);
     }
-    if (p === '/admin/logout') return redirect(res, '/admin/login', { 'Set-Cookie': 'ws_admin=; Path=/admin; HttpOnly; Max-Age=0' });
+    if (p === '/admin/logout') return redirect(res, '/admin/login', { 'Set-Cookie': setCookie(req, 'ws_admin', '', { path: '/admin', maxAge: 0 }) });
     if (p === '/admin/admin.css') return serveFile(res, path.join(ADMIN_DIR, 'admin.css')); // 登入頁也需要
     if (!user) return redirect(res, '/admin/login');
     if (p === '/admin' || p === '/admin/') return send(res, 200, adminPage('calendar.html', user), undefined, NO_STORE);
@@ -91,6 +108,42 @@ const server = http.createServer(async (req, res) => {
     if (f && /\.(css|js|png|svg)$/.test(f)) return serveFile(res, f, NO_STORE);
     return send(res, 404, adminPage('404.html', user), undefined, NO_STORE);
   }
+
+  // ---------- 客人登入（Google OAuth 2.0 + PKCE） ----------
+  if (p === '/auth/google') {
+    if (!googleReady()) return send(res, 503, '<!doctype html><meta charset="utf-8"><p style="font-family:sans-serif;padding:40px">Google 登入尚未設定：請在 Railway Variables 加入 GOOGLE_CLIENT_ID 及 GOOGLE_CLIENT_SECRET。</p>');
+    const state = b64url(crypto.randomBytes(16)), verifier = b64url(crypto.randomBytes(32));
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    const q = new URLSearchParams({ client_id: GOOGLE.id, redirect_uri: origin(req) + '/auth/google/callback', response_type: 'code', scope: 'openid email profile', state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' });
+    return redirect(res, GOOGLE.auth + '?' + q, { 'Set-Cookie': setCookie(req, 'ws_oauth', seal({ state, verifier }, 1 / 144), { path: '/auth', maxAge: 600 }) });
+  }
+  if (p === '/auth/google/callback') {
+    const saved = unseal(cookie(req, 'ws_oauth'));
+    const clear = setCookie(req, 'ws_oauth', '', { path: '/auth', maxAge: 0 });
+    const fail = why => { console.warn('google login failed:', why); return redirect(res, '/?auth_error=1', { 'Set-Cookie': clear }); };
+    if (url.searchParams.get('error')) return fail(url.searchParams.get('error'));
+    const code = url.searchParams.get('code');
+    if (!saved || !code || !safeEq(saved.state, url.searchParams.get('state') || '')) return fail('state mismatch');
+    try {
+      const tr = await fetch(GOOGLE.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ code, client_id: GOOGLE.id, client_secret: GOOGLE.secret, redirect_uri: origin(req) + '/auth/google/callback', grant_type: 'authorization_code', code_verifier: saved.verifier }) });
+      const tok = await tr.json();
+      if (!tr.ok || !tok.access_token) return fail('token: ' + JSON.stringify(tok).slice(0, 200));
+      const ur = await fetch(GOOGLE.userinfo, { headers: { Authorization: 'Bearer ' + tok.access_token } });
+      const info = await ur.json();
+      if (!ur.ok || !info.sub || !info.email) return fail('userinfo: ' + JSON.stringify(info).slice(0, 200));
+      if (info.email_verified === false) return fail('email not verified');
+      const user = { id: 'g:' + info.sub, provider: 'google', name: info.name || '', email: info.email, picture: info.picture || '' };
+      return redirect(res, '/?signed_in=1', { 'Set-Cookie': [setCookie(req, 'ws_user', seal(user, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }), clear] });
+    } catch (e) { return fail(e.message); }
+  }
+  if (p === '/api/me') {
+    const user = readUser(req);
+    // 每次使用都延長 90 日（由最後一次使用起計）
+    const extra = user ? { 'Set-Cookie': setCookie(req, 'ws_user', seal(user, USER_SESSION_DAYS), { maxAge: USER_SESSION_DAYS * 86400 }) } : {};
+    return send(res, 200, JSON.stringify({ user, google: googleReady() }), 'application/json', { 'Cache-Control': 'no-store', ...extra });
+  }
+  if (p === '/api/logout' && req.method === 'POST') return send(res, 200, '{"ok":true}', 'application/json', { 'Set-Cookie': setCookie(req, 'ws_user', '', { maxAge: 0 }) });
 
   // ---------- 前台 ----------
   const rel = p === '/' ? 'index.html' : p.slice(1);

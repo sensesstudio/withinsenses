@@ -14,7 +14,7 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 | 1.5 | 前端示範版（預約流程及後台畫面）部署到 Railway | 完成 |
 | 2 | 資料庫及後台：服務價目、時段、預約、客戶、套票 | 未開始 |
 | 3 | 前台預約流程，接 Stripe 測試模式 | 未開始 |
-| 4 | 登入、通知電郵、取消及改期規則 | 未開始 |
+| 4 | 登入、通知電郵、取消及改期規則 | Google 登入已做，其餘未開始 |
 | 5 | 測試通過後，轉 Stripe 正式模式及接上正式網域 | 未開始 |
 
 ## 內容
@@ -44,6 +44,27 @@ design/crm/client-profile.dc.html         後台：客戶檔案
 | https://withinsenses.com/admin/clients | 後台：客戶列表及客戶檔案 |
 
 示範開關（只供內部檢視畫面）：`/?returning=1` 非首次客價錢、`/?pack=1` 有套票的客人、`/?saved=1` 有儲存信用卡。
+
+## Google 登入設定
+
+程式已經寫好（`server.js` 的 `/auth/google`），只差 Google 的憑證。步驟：
+
+1. 到 https://console.cloud.google.com/ ，用 Senses 的 Google 帳戶建立一個專案（例如 `withinsenses`）。
+2. 左邊選 **APIs & Services → OAuth consent screen**：User type 選 External，填 App name「Within Senses」、支援電郵、開發者電郵。Scopes 不用加（預設的 email、profile、openid 已足夠）。Publishing status 要按 **Publish app**，否則只有測試用戶能登入。
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**：Application type 選 Web application。
+   - Authorised JavaScript origins：`https://withinsenses.com`
+   - Authorised redirect URIs：`https://withinsenses.com/auth/google/callback`
+4. 複製 Client ID 和 Client secret，到 Railway 的 Variables 加入：
+
+| 變數 | 內容 |
+|---|---|
+| `GOOGLE_CLIENT_ID` | 以 `.apps.googleusercontent.com` 結尾的那串 |
+| `GOOGLE_CLIENT_SECRET` | 以 `GOCSPX-` 開頭的那串 |
+
+Railway 重新部署後，`https://withinsenses.com/health` 會顯示 `"googleConfigured":true`，前台的「以 Google 繼續」就會跳去真正的 Google 登入。
+未設定之前，按鈕會用示範帳戶代替。登入後保持 90 日，由最後一次使用起計。
+
+目前限制：還未有資料庫，所以 Google 登入後補填的電話只暫存在客人自己的裝置上，換裝置要再填一次。第 2 階段接上 Postgres 後會存入客戶資料。
 
 ## 後台員工帳戶
 

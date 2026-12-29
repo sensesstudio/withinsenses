@@ -28,6 +28,11 @@ const GOOGLE_USER = { provider: 'google', name: '陳嘉欣', email: 'kayan.chan@
 // 示範開關：?returning=1（非首次客）、?pack=1（有套票）、?saved=1（有儲存卡）
 const Q = new URLSearchParams(location.search);
 const P = { newClient: Q.get('returning') !== '1', hasPack: Q.get('pack') === '1', hasSavedCard: Q.get('saved') === '1' };
+const CFG = { google: false }; // 由 /api/me 回傳：Google 登入是否已設定
+// 未有資料庫之前，Google 客人補填的電話／姓名暫存在此裝置
+const profileKey = u => 'ws_profile:' + u.id;
+const loadProfile = u => { try { return JSON.parse(localStorage.getItem(profileKey(u))) || {}; } catch { return {}; } };
+const persistProfile = () => { if (S.user && S.user.id) try { localStorage.setItem(profileKey(S.user), JSON.stringify({ name: S.name, phone: S.phone, email: S.email })); } catch {} };
 
 const S = {
   screen: 'book', dateIdx: NOW_MIN < 1020 ? 0 : 1,
@@ -84,7 +89,9 @@ function login(user) {
   const ok = phone.replace(/\D/g, '').length >= 8 && /^\S+@\S+\.\S+$/.test(email.trim());
   const forced = S.afterLogin === 'mine' && !ok;
   set({ user, name: user.name || S.name, phone, email, googleSheet: false, otp: '', screen: forced ? 'profile' : S.afterLogin, profileForced: forced });
+  persistProfile();
 }
+function fromServer(u) { const saved = loadProfile(u); return { ...u, name: saved.name || u.name || '', phone: saved.phone || '', email: saved.email || u.email }; }
 const A = {
   pickDay: i => set({ dateIdx: +i, slot: null }),
   pickSlot: t => set({ slot: t }),
@@ -96,7 +103,7 @@ const A = {
   goDuration: () => set({ screen: 'duration' }),
   pickDur: id => set({ dur: +id }),
   goDetails: () => set(S.user ? { screen: 'details' } : { screen: 'login', afterLogin: 'details' }),
-  goPay: () => set({ screen: 'pay', buyPack: null }),
+  goPay: () => { persistProfile(); set({ screen: 'pay', buyPack: null }); },
   goMine: () => {
     const d = derive();
     if (!S.user) set({ screen: 'login', afterLogin: 'mine' });
@@ -106,7 +113,7 @@ const A = {
   goProfile: () => set({ screen: 'profile', cancelId: null }),
   goHistory: () => { if (!derive().profileOk) flash('請先填寫電話及電郵'); else set({ screen: 'history', cancelId: null }); },
   profileBack: () => { if (derive().profileOk) set({ screen: 'book', rescheduleId: null, cancelId: null }); else flash('請先填寫電話及電郵'); },
-  saveProfile: () => { if (!derive().profileOk) return; set({ user: { ...S.user, name: S.name, phone: S.phone, email: S.email }, screen: S.profileForced ? 'mine' : 'profile', profileForced: false }); flash('已儲存'); },
+  saveProfile: () => { if (!derive().profileOk) return; set({ user: { ...S.user, name: S.name, phone: S.phone, email: S.email }, screen: S.profileForced ? 'mine' : 'profile', profileForced: false }); persistProfile(); flash('已儲存'); },
   nextFromBook: () => {
     if (!S.slot) return;
     const d = derive();
@@ -119,13 +126,17 @@ const A = {
   abandonReschedule: () => set({ rescheduleId: null, slot: null, screen: 'mine' }),
   goLogin: () => set({ screen: 'login', otp: '' }),
   loginBack: () => set({ screen: S.afterLogin === 'mine' ? 'book' : 'duration', googleSheet: false }),
-  googleStart: () => set({ googleSheet: true }),
+  googleStart: () => {
+    if (!CFG.google) return set({ googleSheet: true }); // 未設定 Google 時用示範帳戶
+    try { sessionStorage.setItem('ws_resume', JSON.stringify({ slot: S.slot, dateIdx: S.dateIdx, dur: S.dur, afterLogin: S.afterLogin, buyPack: S.buyPack, payFrom: S.payFrom, rescheduleId: S.rescheduleId })); } catch {}
+    location.href = '/auth/google';
+  },
   closeGoogle: () => set({ googleSheet: false }),
   pickGoogle: () => login({ ...GOOGLE_USER }),
   sendOtp: () => set({ screen: 'otp', otp: '' }),
   resendOtp: () => flash('已重新發送驗證碼（示範）'),
   verifyOtp: () => login({ provider: 'phone', name: '', email: '', phone: S.loginPhone }),
-  signOut: () => set({ user: null, name: '', phone: '', email: '', savedCard: null, pay: null, screen: 'book', rescheduleId: null, cancelId: null }),
+  signOut: () => { fetch('/api/logout', { method: 'POST' }).catch(() => {}); set({ user: null, name: '', phone: '', email: '', savedCard: null, pay: null, screen: 'book', rescheduleId: null, cancelId: null }); },
   openCal: () => set({ calOpen: true }),
   closeCal: () => set({ calOpen: false }),
   pickCal: i => {
@@ -254,7 +265,7 @@ V.login = d => {
     <p style="margin:22px 30px 0;font-size:11px;line-height:1.7;color:var(--fg3);text-align:center">繼續即代表你同意我們的服務條款及私隱政策。登入後此裝置會保持登入 90 日。</p>
     <div style="flex:1;min-height:60px"></div>
     ${S.googleSheet ? `<button class="scrim" data-a="closeGoogle" aria-label="關閉"></button><div class="sheet"><div class="label">選擇帳戶</div><div class="serif" style="font-size:22px;color:var(--espresso);margin-top:8px">以 Google 繼續使用 Senses Studio</div>
-      <div style="margin-top:18px"><div class="row" data-a="pickGoogle"><div class="av">K</div><div style="flex:1;min-width:0"><div style="font-size:14px;color:var(--espresso);font-weight:400">陳嘉欣</div><div style="font-size:12px;color:var(--fg3);margin-top:2px">kayan.chan@gmail.com（示範帳戶）</div></div></div>
+      <div style="margin-top:18px"><div class="row" data-a="pickGoogle"><div class="av">K</div><div style="flex:1;min-width:0"><div style="font-size:14px;color:var(--espresso);font-weight:400">陳嘉欣</div><div style="font-size:12px;color:var(--fg3);margin-top:2px">kayan.chan@gmail.com（示範帳戶，Google 登入未設定）</div></div></div>
       <div class="row" data-a="pickGoogle"><div class="av o">${ICON.user.replace('width="22" height="22"', 'width="18" height="18"')}</div><div style="font-size:14px;color:var(--espresso);font-weight:400">使用其他帳戶</div></div></div></div>` : ''}
   </div>`;
 };
@@ -435,4 +446,18 @@ root.addEventListener('input', e => {
   render();
 });
 render();
+
+// 啟動：讀取伺服器上的登入狀態（Google）
+fetch('/api/me', { cache: 'no-store' }).then(r => r.json()).then(({ user, google }) => {
+  CFG.google = !!google;
+  if (Q.get('auth_error')) flash('Google 登入未完成，請再試一次');
+  if (user) {
+    let resume = null;
+    try { resume = JSON.parse(sessionStorage.getItem('ws_resume')); sessionStorage.removeItem('ws_resume'); } catch {}
+    const u = fromServer(user);
+    if (resume && Q.get('signed_in')) { Object.assign(S, resume); login(u); }
+    else set({ user: u, name: u.name, phone: u.phone, email: u.email });
+  }
+  if (Q.has('signed_in') || Q.has('auth_error')) { Q.delete('signed_in'); Q.delete('auth_error'); history.replaceState(null, '', location.pathname + (Q.toString() ? '?' + Q : '')); }
+}).catch(() => {});
 })();
