@@ -588,14 +588,12 @@ async function afterStripe(co, paid) {
     OPEN = tToM(cfg.hours.open); CLOSE = tToM(cfg.hours.close); STEP = cfg.hours.step; ADVANCE = cfg.hours.advanceDays; CANCEL_HOURS = cfg.policy.cancelHours;
     CFG.payments = !!cfg.payments; CFG.paymentsTest = !!cfg.paymentsTest;
     const bar = document.querySelector('.demo-bar');
-    if (bar) {
-      if (CFG.payments && !CFG.paymentsTest) bar.remove();
-      else bar.innerHTML = (CFG.payments ? '測試模式 · 付款不會真正扣數' : '網上信用卡付款即將開通') + ' · 查詢及預約 WhatsApp <a href="https://wa.me/85298810801">9881 0801</a>';
-    }
+    // 已接資料庫就不顯示頂部提示；只有用 Stripe 測試密鑰時提醒付款不是真的
+    if (bar && CFG.paymentsTest) { bar.innerHTML = '測試模式 · 付款不會真正扣數'; bar.hidden = false; }
     // 今日已沒有可選時段（例如已過營業時間）就跳去明天
     const first = await loadSlots(S.dateIdx);
     if (first && !first.slots.some(x => x.max >= 30) && S.dateIdx === 0) { S.dateIdx = 1; loadSlots(1); }
-  } catch { LIVE = false; }
+  } catch { LIVE = false; const bar = document.querySelector('.demo-bar'); if (bar) bar.hidden = false; }
   let me = null; try { me = await api('/api/me'); } catch {}
   if (Q.get('auth_error')) flash('Google 登入未完成，請再試一次');
   if (me && me.user) {

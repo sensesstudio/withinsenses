@@ -15,6 +15,7 @@ a{color:var(--taupe)}a:hover{color:var(--espresso)}
 button{font:inherit}
 .demo-bar{position:sticky;top:0;z-index:50;background:var(--espresso);color:var(--cream);font-size:11px;letter-spacing:.06em;text-align:center;padding:8px 14px;line-height:1.5}
 .demo-bar a{color:var(--blush)}
+.demo-bar[hidden]{display:none}
 .frame{min-height:calc(100vh - 34px);display:flex;justify-content:center}
 .app{width:100%;max-width:430px;min-height:calc(100vh - 34px);background:var(--cream);display:flex;flex-direction:column;position:relative}
 @media (min-width:700px){
