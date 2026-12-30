@@ -98,3 +98,5 @@ input[type=date].search{padding:0 12px;font-size:13px}
 .pm{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg2);background:var(--sand);border-radius:999px;padding:4px 9px;white-space:nowrap}
 .pm svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .pms{display:flex;flex-wrap:wrap;gap:4px}
+.grid2>.panel{min-width:0}
+.grid2 .t{table-layout:auto;width:100%}

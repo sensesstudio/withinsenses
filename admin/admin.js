@@ -35,11 +35,15 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
   return j;
 }
-const ERR = { pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const ERR = { forbidden: '你的帳戶沒有此權限', bad_username: '登入名只可用英文、數字、點、底線或連字號（2 至 30 位）', bad_role: '角色不正確', weak_password: '密碼至少 8 位', username_taken: '登入名已被使用', wrong_password: '現時密碼不正確', self_demote: '不能把自己的角色降級', self_disable: '不能停用自己的帳戶', last_owner: '至少要保留一個老闆帳戶', env_account: '此帳戶由 Railway 變數設定，請在資料庫建立帳戶後再改密碼', pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
 const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
 let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
 const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
 let META = null; const meta = async () => META || (META = await api('/admin/api/meta'));
+// 依角色隱藏沒有權限的選單項目
+(() => { const me = window.WS_ME; if (!me) return; const PERM_OF = { '/admin': 'calendar', '/admin/clients': 'clients', '/admin/therapists': 'therapists', '/admin/payments': 'payments', '/admin/packs': 'packs', '/admin/pricing': 'pricing', '/admin/notifications': 'notifications', '/admin/reports': 'reports', '/admin/staff': 'staff' };
+  document.querySelectorAll('.menu a').forEach(a => { const perm = PERM_OF[a.getAttribute('href')]; if (perm && !me.perms.includes(perm)) a.remove(); });
+  const rb = document.getElementById('rolebadge'); if (rb) rb.textContent = '· ' + me.roleLabel; })();
 const today = () => { const d = new Date(); return key(d); };
 const monday = s => addDays(s, -((D(s).getDay() + 6) % 7));
 const thClass = (b, meta) => b.therapistId ? 'T' + Math.max(0, meta.therapists.findIndex(t => String(t.id) === String(b.therapistId))) % 4 : 'none';
@@ -412,5 +416,73 @@ function pricing() {
   $('l-save').onclick = () => api('/admin/api/settings', { method: 'PATCH', body: { location: { name: $('l-name').value, address: $('l-addr').value, whatsapp: $('l-wa').value } } }).then(() => toast('已儲存')).catch(fail);
   draw().catch(fail);
 }
-return { calendar, clients, client, therapists, payments, packs, pricing };
+/* ---------- 通知紀錄 ---------- */
+function notifications() {
+  const rows = $('rows'), q = $('q'), kind = $('kind'), status = $('status'), tiles = $('tiles'); let t;
+  const KIND = { confirmed: '預約確認', rescheduled: '改期', cancelled: '取消', receipt_pack: '套票收據' }, ST = { sent: ['已寄出', 'ok'], failed: ['寄送失敗', 'warn'], skipped: ['未寄出', 'muted'], pending: ['處理中', 'muted'] };
+  const when = s => { const d = new Date(s); return md(key(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const draw = async () => {
+    const r = await api('/admin/api/emails?kind=' + kind.value + '&status=' + status.value + '&q=' + encodeURIComponent(q.value.trim()));
+    $('mailstatus').textContent = r.configured ? '電郵由 Senses 的 SMTP 寄出。失敗的可以按「再試」。' : 'SMTP 未設定：電郵只會記錄，不會寄出（見 README「電郵通知」）。';
+    tiles.innerHTML = [['近 30 日已寄出', (r.sums.sent || 0) + ' 封'], ['寄送失敗', (r.sums.failed || 0) + ' 封'], ['未寄出', (r.sums.skipped || 0) + ' 封']].map(([k, v]) => `<div class="tile"><div>${k}</div><div>${v}</div></div>`).join('');
+    rows.innerHTML = r.emails.map(e => { const [lbl, cls] = ST[e.status] || [e.status, '']; return `<tr><th scope="row" style="white-space:nowrap">${when(e.createdAt)}</th><td>${e.customerId ? `<a href="/admin/clients/${e.customerId}">${esc(e.customer || '—')}</a>` : '—'}</td><td>${KIND[e.kind] || e.kind}</td><td style="max-width:320px">${esc(e.subject)}</td><td class="muted" style="font-size:12px">${esc(e.to)}</td><td class="${cls}">${lbl}${e.error ? `<div class="muted" style="font-size:11px;max-width:220px">${esc(e.error)}</div>` : ''}</td>
+      <td style="white-space:nowrap"><a class="btn ghost sm" href="/admin/api/emails/${e.id}/preview" target="_blank" rel="noopener">預覽</a><button class="btn ghost sm rs" data-id="${e.id}">${e.status === 'sent' ? '重寄' : '再試'}</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">沒有紀錄。</td></tr>';
+    rows.querySelectorAll('.rs').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/emails/' + b.dataset.id + '/resend', { method: 'POST' }).then(r => { toast({ sent: '已寄出', failed: '寄送失敗', skipped: 'SMTP 未設定' }[r.status] || r.status); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); }; kind.onchange = status.onchange = () => draw().catch(fail);
+  draw().catch(fail);
+}
+
+/* ---------- 報表 ---------- */
+function reports() {
+  const fromEl = $('from'), toEl = $('to');
+  const setRange = r => { const td = today(); let f, t;
+    if (r === 'week') { f = monday(td); t = addDays(f, 6); } else if (r === 'month') { f = td.slice(0, 8) + '01'; const d = D(f); d.setMonth(d.getMonth() + 1); d.setDate(0); t = key(d); }
+    else if (r === 'last') { const d = D(td.slice(0, 8) + '01'); d.setDate(0); t = key(d); f = t.slice(0, 8) + '01'; } else { f = addDays(td, -89); t = td; }
+    fromEl.value = f; toEl.value = t; $('range').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === r)); };
+  const bar = (v, max, cls) => `<div style="height:6px;border-radius:3px;background:var(--${cls || 'clay'});width:${max ? Math.max(2, Math.round(v / max * 100)) : 0}%"></div>`;
+  const draw = async () => {
+    const r = await api('/admin/api/reports?from=' + fromEl.value + '&to=' + toEl.value);
+    $('export').href = '/admin/api/purchases.csv?from=' + fromEl.value + '&to=' + toEl.value;
+    const total = r.byDay.reduce((n, d) => n + d.total, 0), online = r.byDay.reduce((n, d) => n + d.online, 0), bk = r.byStatus, nBk = Object.values(bk).reduce((a, b) => a + b, 0);
+    $('tiles').innerHTML = [['收款', money(total)], ['預約（不計取消）', (nBk - (bk.cancelled || 0)) + ' 個'], ['新客', r.customers.new_customers + ' 人'], ['套票售出', r.packs.sold + ' 張 · ' + money(r.packs.revenue)], ['未用套票次數', r.liability.credits + ' 次 · 約 ' + money(r.liability.value)]].map(([k, v]) => `<div class="tile"><div>${k}</div><div>${v}</div></div>`).join('');
+    const maxDay = Math.max(0, ...r.byDay.map(d => d.total));
+    $('byday').innerHTML = r.byDay.map(d => `<tr><th scope="row">${mdw(d.day)}</th><td style="font-weight:400">${money(d.total)}</td><td>${money(d.online)}</td><td>${money(d.total - d.online)}</td><td>${d.n}</td><td>${bar(d.total, maxDay)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">此範圍沒有收款。</td></tr>';
+    const maxM = Math.max(0, ...r.byMethod.map(x => x.total));
+    $('bymethod').innerHTML = r.byMethod.map(x => `<tr><th scope="row">${pmChip(x.method)}</th><td style="font-weight:400">${money(x.total)}</td><td class="muted">${x.n} 筆</td><td style="width:35%">${bar(x.total, maxM)}</td></tr>`).join('') || '<tr><td class="muted">—</td></tr>';
+    $('bystatus').innerHTML = [['confirmed', '已確認（未到）'], ['completed', '已完成'], ['cancelled', '已取消'], ['no_show', '缺席']].map(([k, l]) => `<tr><th scope="row">${l}</th><td style="font-weight:400">${bk[k] || 0}</td><td class="muted">${nBk ? Math.round((bk[k] || 0) / nBk * 100) : 0}%</td></tr>`).join('') + `<tr><th scope="row">缺席率</th><td style="font-weight:400" colspan="2">${(bk.completed || 0) + (bk.no_show || 0) ? Math.round((bk.no_show || 0) / ((bk.completed || 0) + (bk.no_show || 0)) * 100) : 0}%</td></tr>`;
+    const maxS = Math.max(0, ...r.byService.map(x => x.n));
+    $('byservice').innerHTML = r.byService.map(x => `<tr><th scope="row">${x.minutes} 分鐘 · ${x.area}</th><td style="font-weight:400">${x.n}</td><td class="muted">完成 ${x.done}</td><td style="width:35%">${bar(x.n, maxS, 'blush')}</td></tr>`).join('') || '<tr><td class="muted">—</td></tr>';
+    $('bytherapist').innerHTML = r.byTherapist.map(x => `<tr><th scope="row">${esc(x.therapist)}</th><td style="font-weight:400">${x.n} 個</td><td class="muted">${Math.round(x.minutes / 60 * 10) / 10} 小時</td><td class="muted">完成 ${x.done}</td></tr>`).join('') || '<tr><td class="muted">—</td></tr>';
+    const c = r.customers; $('customers').innerHTML = [['新客（期內建立）', c.new_customers + ' 人'], ['有預約的客人', c.active_customers + ' 人'], ['回頭客（期前已到訪過）', c.returning_customers + ' 人'], ['回頭率', c.active_customers ? Math.round(c.returning_customers / c.active_customers * 100) + '%' : '—']].map(([k, v]) => `<tr><th scope="row">${k}</th><td style="font-weight:400">${v}</td></tr>`).join('');
+    $('packs').innerHTML = [['期內售出', r.packs.sold + ' 張'], ['套票收入', money(r.packs.revenue)], ['售出次數', r.packs.credits + ' 次'], ['現時未用次數（全店）', r.liability.credits + ' 次'], ['未用次數價值（預收）', money(r.liability.value)]].map(([k, v]) => `<tr><th scope="row">${k}</th><td style="font-weight:400">${v}</td></tr>`).join('');
+    const maxH = Math.max(0, ...r.byHour.map(x => x.n));
+    $('byhour').innerHTML = r.byHour.map(x => `<tr><th scope="row">${pad(x.hour)}:00</th><td style="font-weight:400">${x.n}</td><td style="width:50%">${bar(x.n, maxH, 'almond')}</td></tr>`).join('') || '<tr><td class="muted">—</td></tr>';
+  };
+  fromEl.onchange = toEl.onchange = () => { $('range').querySelectorAll('button').forEach(b => b.classList.remove('on')); draw().catch(fail); };
+  $('range').querySelectorAll('button').forEach(b => b.onclick = () => { setRange(b.dataset.r); draw().catch(fail); });
+  setRange('month'); draw().catch(fail);
+}
+
+/* ---------- 員工及權限 ---------- */
+function staff() {
+  const rows = $('rows'); const ROLE = { owner: '老闆', manager: '店長', front: '前台' };
+  const me = window.WS_ME || {};
+  const draw = async () => {
+    const r = await api('/admin/api/staff');
+    rows.innerHTML = r.staff.map(s => `<tr style="${s.active ? '' : 'opacity:.55'}"><th scope="row">${esc(s.username)}${me.u === s.username ? ' <span class="muted">（我）</span>' : ''}</th><td>${esc(s.name || '—')}</td>
+      <td><select class="role" data-id="${s.id}" ${!s.active ? 'disabled' : ''}>${Object.entries(ROLE).map(([k, l]) => `<option value="${k}" ${k === s.role ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td class="muted">${s.lastLoginAt ? md(key(new Date(s.lastLoginAt))) : '未登入過'}</td><td>${s.active ? '<span class="badge">使用中</span>' : '<span class="badge outline">已停用</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn ghost sm pw" data-id="${s.id}">重設密碼</button><button class="btn ghost sm tg" data-id="${s.id}" data-on="${s.active}">${s.active ? '停用' : '啟用'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">未有資料庫帳戶。</td></tr>';
+    $('envnote').textContent = r.envUsers.length ? `另外有 ${r.envUsers.length} 個由 Railway 變數 ADMIN_USERS 設定的老闆帳戶：${r.envUsers.join('、')}。建議在這裡建立正式帳戶後，把該變數從 Railway 移除。` : '';
+    rows.querySelectorAll('.role').forEach(sel => sel.onchange = () => api('/admin/api/staff/' + sel.dataset.id, { method: 'PATCH', body: { role: sel.value } }).then(() => { toast('已更新角色'); draw(); }).catch(e => { fail(e); draw(); }));
+    rows.querySelectorAll('.pw').forEach(b => b.onclick = () => { const v = prompt('新密碼（至少 8 位）'); if (!v) return; api('/admin/api/staff/' + b.dataset.id, { method: 'PATCH', body: { password: v } }).then(() => toast('已重設密碼')).catch(fail); });
+    rows.querySelectorAll('.tg').forEach(b => b.onclick = () => { const on = b.dataset.on === 'true'; if (on && !confirm('停用後此員工立即不能登入。繼續？')) return; api('/admin/api/staff/' + b.dataset.id, { method: 'PATCH', body: { active: !on } }).then(draw).catch(fail); });
+  };
+  $('add').onsubmit = ev => { ev.preventDefault(); api('/admin/api/staff', { method: 'POST', body: { username: $('a-user').value, name: $('a-name').value, role: $('a-role').value, password: $('a-pass').value } }).then(() => { toast('已新增'); ev.target.reset(); draw(); }).catch(fail); };
+  $('pw').onsubmit = ev => { ev.preventDefault(); api('/admin/api/staff/me', { method: 'POST', body: { current: $('p-cur').value, password: $('p-new').value } }).then(() => { toast('密碼已更改'); ev.target.reset(); }).catch(fail); };
+  if (me.env) $('pwnote').textContent = '你目前用 Railway 變數的帳戶登入，密碼在 Railway 改。建議先在左邊為自己建立老闆帳戶。';
+  draw().catch(fail);
+}
+return { calendar, clients, client, therapists, payments, packs, pricing, notifications, reports, staff };
 })();

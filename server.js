@@ -22,12 +22,9 @@ const GOOGLE = {
 const googleReady = () => !!(GOOGLE.id && GOOGLE.secret);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
-// 員工帳戶：Railway Variables 內設定 ADMIN_USERS，格式 "名字:密碼,名字2:密碼2"
-function staffUsers() {
-  return (process.env.ADMIN_USERS || '').split(',').map(s => s.trim()).filter(Boolean).map(s => {
-    const i = s.indexOf(':'); return i < 0 ? null : { user: s.slice(0, i).trim(), pass: s.slice(i + 1) };
-  }).filter(Boolean);
-}
+// 員工帳戶：資料庫 staff 表（/admin/staff 管理）；Railway 變數 ADMIN_USERS（"名字:密碼,名字2:密碼2"）作後備，視為老闆
+const staffAuth = require('./staff');
+const staffUsers = staffAuth.envUsers;
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const sign = s => crypto.createHmac('sha256', SESSION_SECRET).update(s).digest('base64url');
 function seal(data, days) { const body = Buffer.from(JSON.stringify({ d: data, e: Date.now() + days * 864e5 })).toString('base64url'); return body + '.' + sign(body); }
@@ -71,53 +68,55 @@ function loginPage(msg = '', configured = true) {
   const note = !configured ? '<p class="err">尚未設定員工帳戶。請在 Railway 的 Variables 加入 ADMIN_USERS，例如 <code>amy:密碼,ken:密碼</code>，再重新部署。</p>' : msg ? `<p class="err">${esc(msg)}</p>` : '';
   return tpl.replace('<!--MSG-->', note);
 }
-function adminPage(file, user) {
+function adminPage(file, me) {
   const tpl = fs.readFileSync(path.join(ADMIN_DIR, file), 'utf8');
-  return tpl.replace(/\{\{user\}\}/g, esc(user));
+  const who = { u: me.u, name: me.name, role: me.role, roleLabel: staffAuth.ROLES[me.role], perms: staffAuth.PERMS[me.role], env: !!me.env };
+  return tpl.replace(/\{\{user\}\}/g, esc(me.name || me.u)).replace('</head>', `<script>window.WS_ME=${JSON.stringify(who).replace(/</g, '\\u003c')}</script></head>`);
 }
+// 後台頁面所需權限
+const PAGE_PERM = { '/admin': 'calendar', '/admin/clients': 'clients', '/admin/therapists': 'therapists', '/admin/payments': 'payments', '/admin/packs': 'packs', '/admin/pricing': 'pricing', '/admin/reports': 'reports', '/admin/notifications': 'notifications', '/admin/staff': 'staff' };
+const PAGE_FILE = { '/admin': 'calendar.html', '/admin/clients': 'clients.html', '/admin/therapists': 'therapists.html', '/admin/payments': 'payments.html', '/admin/packs': 'packs.html', '/admin/pricing': 'pricing.html', '/admin/reports': 'reports.html', '/admin/notifications': 'notifications.html', '/admin/staff': 'staff.html' };
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin });
+const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin, staffAuth });
 const { reconcilePending, setPublicOrigin } = require('./api');
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
-  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady(), dbConfigured: db.isReady(), dbError: db.lastError() || undefined, payments: { open: process.env.BOOKING_OPEN === 'true' && !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET, bookingOpen: process.env.BOOKING_OPEN === 'true', secretKey: !process.env.STRIPE_SECRET_KEY ? 'missing' : /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY) ? 'live' : /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY) ? 'test' : 'unrecognised', webhookSecret: !!process.env.STRIPE_WEBHOOK_SECRET }, email: { configured: require('./mail').isConfigured(), from: process.env.MAIL_FROM || '' } }), 'application/json');
+  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: await staffAuth.anyConfigured(), googleConfigured: googleReady(), dbConfigured: db.isReady(), dbError: db.lastError() || undefined, payments: { open: process.env.BOOKING_OPEN === 'true' && !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET, bookingOpen: process.env.BOOKING_OPEN === 'true', secretKey: !process.env.STRIPE_SECRET_KEY ? 'missing' : /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY) ? 'live' : /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY) ? 'test' : 'unrecognised', webhookSecret: !!process.env.STRIPE_WEBHOOK_SECRET }, email: { configured: require('./mail').isConfigured(), from: process.env.MAIL_FROM || '' } }), 'application/json');
 
   if (p.startsWith('/admin/api/') && await api(req, res, url)) return;
 
   // ---------- 後台 ----------
   if (p === '/admin' || p.startsWith('/admin/')) {
-    const user = readSession(req);
-    const users = staffUsers();
+    const me = await staffAuth.resolve(readSession(req));
+    const configured = await staffAuth.anyConfigured();
     if (p === '/admin/login') {
-      if (user) return redirect(res, '/admin');
+      if (me) return redirect(res, '/admin');
       if (req.method === 'POST') {
         const ip = clientIp(req);
         if (tooMany(ip)) return send(res, 429, loginPage('嘗試次數太多，請 15 分鐘後再試。'), undefined, NO_STORE);
         const form = new URLSearchParams(await readBody(req));
-        const u = (form.get('user') || '').trim(), pw = form.get('pass') || '';
-        const hit = users.find(x => safeEq(x.user, u) && safeEq(x.pass, pw));
-        if (!hit) { noteAttempt(ip); return send(res, 401, loginPage('名字或密碼不正確。', users.length > 0), undefined, NO_STORE); }
-        return redirect(res, '/admin', { 'Set-Cookie': setCookie(req, 'ws_admin', makeSession(hit.user), { path: '/admin', maxAge: SESSION_DAYS * 86400 }) });
+        const hit = await staffAuth.authenticate(form.get('user'), form.get('pass') || '');
+        if (!hit) { noteAttempt(ip); return send(res, 401, loginPage('名字或密碼不正確。', configured), undefined, NO_STORE); }
+        return redirect(res, '/admin', { 'Set-Cookie': setCookie(req, 'ws_admin', makeSession({ id: hit.id, u: hit.u, env: !!hit.env }), { path: '/admin', maxAge: SESSION_DAYS * 86400 }) });
       }
-      return send(res, 200, loginPage('', users.length > 0), undefined, NO_STORE);
+      return send(res, 200, loginPage('', configured), undefined, NO_STORE);
     }
     if (p === '/admin/logout') return redirect(res, '/admin/login', { 'Set-Cookie': setCookie(req, 'ws_admin', '', { path: '/admin', maxAge: 0 }) });
     if (p === '/admin/admin.css') return serveFile(res, path.join(ADMIN_DIR, 'admin.css')); // 登入頁也需要
-    if (!user) return redirect(res, '/admin/login');
-    if (p === '/admin' || p === '/admin/') return send(res, 200, adminPage('calendar.html', user), undefined, NO_STORE);
-    if (p === '/admin/clients' || p === '/admin/clients/') return send(res, 200, adminPage('clients.html', user), undefined, NO_STORE);
-    if (p === '/admin/therapists') return send(res, 200, adminPage('therapists.html', user), undefined, NO_STORE);
-    if (p === '/admin/payments') return send(res, 200, adminPage('payments.html', user), undefined, NO_STORE);
-    if (p === '/admin/packs') return send(res, 200, adminPage('packs.html', user), undefined, NO_STORE);
-    if (p === '/admin/pricing') return send(res, 200, adminPage('pricing.html', user), undefined, NO_STORE);
-    if (/^\/admin\/clients\/[\w-]+$/.test(p)) return send(res, 200, adminPage('client.html', user), undefined, NO_STORE);
+    if (!me) return redirect(res, '/admin/login', readSession(req) ? { 'Set-Cookie': setCookie(req, 'ws_admin', '', { path: '/admin', maxAge: 0 }) } : {});
+    const page = p.replace(/\/$/, '') || '/admin';
+    const want = PAGE_PERM[page] || (/^\/admin\/clients\/[\w-]+$/.test(page) ? 'clients' : null);
+    if (want) {
+      if (!staffAuth.can(me, want)) return send(res, 403, adminPage('403.html', me), undefined, NO_STORE);
+      return send(res, 200, adminPage(PAGE_FILE[page] || 'client.html', me), undefined, NO_STORE);
+    }
     const f = inside(ADMIN_DIR, p.slice('/admin/'.length));
     if (f && /\.(css|js|png|svg)$/.test(f)) return serveFile(res, f, NO_STORE);
-    return send(res, 404, adminPage('404.html', user), undefined, NO_STORE);
+    return send(res, 404, adminPage('404.html', me), undefined, NO_STORE);
   }
 
   // ---------- 客人登入（Google OAuth 2.0 + PKCE） ----------
@@ -173,4 +172,4 @@ db.migrate().then(ok => {
     setTimeout(tick, 15e3); setInterval(tick, 5 * 60e3).unref();
   }
 });
-server.listen(PORT, '0.0.0.0', () => console.log(`withinsenses listening on ${PORT}; admin users: ${staffUsers().length}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`withinsenses listening on ${PORT}; env admin users: ${staffUsers().length}`));

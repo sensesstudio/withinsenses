@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>通知 · Within Senses 後台</title>
+<link rel="icon" href="/submark.png">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@300;400;500&family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="主選單">
+  <img src="/logo.png" alt="Senses Studio">
+  <div class="menu">
+    <a href="/admin" >預約日曆</a>
+    <a href="/admin/clients" >客戶</a>
+    <a href="/admin/therapists" >治療師及更表</a>
+    <a href="/admin/payments" >付款紀錄</a>
+    <a href="/admin/packs" >套票</a>
+    <a href="/admin/pricing" >價目及服務</a>
+    <a href="/admin/notifications" aria-current="page">通知</a>
+    <a href="/admin/reports" >報表</a>
+    <a href="/admin/staff" >員工及權限</a>
+  </div>
+  <div class="foot"><b>分店</b><em>尖沙咀 · One Humphrey's</em><b style="margin-top:14px">已登入</b><em>{{user}} <span id="rolebadge" class="muted"></span> · <a href="/admin/logout">登出</a></em></div>
+</nav>
+<main>
+  <div class="head"><div><div class="eyebrow">Within Senses - Recovery Massage</div><h1 class="pg">通知</h1></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <select id="kind" class="search" style="width:150px"><option value="">所有種類</option><option value="confirmed">預約確認</option><option value="rescheduled">改期</option><option value="cancelled">取消</option><option value="receipt_pack">套票收據</option></select>
+      <select id="status" class="search" style="width:130px"><option value="">所有狀態</option><option value="sent">已寄出</option><option value="failed">失敗</option><option value="skipped">未寄出</option></select>
+      <input class="search" id="q" placeholder="搜尋客人、電郵或主旨" style="width:240px"></div></div>
+  <div style="margin-top:20px;display:flex;flex-wrap:wrap;gap:14px" id="tiles"></div>
+  <p class="note" id="mailstatus" style="font-size:13px;margin-top:14px"></p>
+  <div class="panel" style="margin-top:20px;overflow-x:auto"><table class="t"><thead><tr><th scope="col">時間</th><th scope="col">客人</th><th scope="col">種類</th><th scope="col">主旨</th><th scope="col">收件</th><th scope="col">狀態</th><th scope="col"></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <section class="panel" style="margin-top:24px"><h2>WhatsApp 提醒</h2>
+    <p class="note" style="font-size:13px;margin-top:8px">規格要求預約前一天經 WhatsApp 提醒客人。這需要申請 WhatsApp Business API（Meta 官方或 Twilio 等服務商），有月費及審批，尚未接駁。接駁後這裡會設定提醒時間、訊息內容及每個提醒的發送狀態。暫時請員工按預約日曆人手發送。</p></section>
+</main>
+</div>
+<script src="/admin/admin.js"></script>
+<script>WS.notifications();</script>
+</body></html>

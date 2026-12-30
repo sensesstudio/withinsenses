@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>報表 · Within Senses 後台</title>
+<link rel="icon" href="/submark.png">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@300;400;500&family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="主選單">
+  <img src="/logo.png" alt="Senses Studio">
+  <div class="menu">
+    <a href="/admin" >預約日曆</a>
+    <a href="/admin/clients" >客戶</a>
+    <a href="/admin/therapists" >治療師及更表</a>
+    <a href="/admin/payments" >付款紀錄</a>
+    <a href="/admin/packs" >套票</a>
+    <a href="/admin/pricing" >價目及服務</a>
+    <a href="/admin/notifications" >通知</a>
+    <a href="/admin/reports" aria-current="page">報表</a>
+    <a href="/admin/staff" >員工及權限</a>
+  </div>
+  <div class="foot"><b>分店</b><em>尖沙咀 · One Humphrey's</em><b style="margin-top:14px">已登入</b><em>{{user}} <span id="rolebadge" class="muted"></span> · <a href="/admin/logout">登出</a></em></div>
+</nav>
+<main>
+  <div class="head"><div><div class="eyebrow">Within Senses - Recovery Massage</div><h1 class="pg">報表</h1></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <div class="seg" id="range"><button data-r="week">本週</button><button data-r="month" class="on">本月</button><button data-r="last">上月</button><button data-r="quarter">近 90 日</button></div>
+      <input type="date" id="from" class="search" style="width:150px"><span class="muted">至</span><input type="date" id="to" class="search" style="width:150px">
+      <a class="btn sec" id="export" href="#" download style="text-decoration:none">匯出 Excel</a></div></div>
+  <div style="margin-top:20px;display:flex;flex-wrap:wrap;gap:14px" id="tiles"></div>
+  <div class="grid2" style="margin-top:24px">
+    <section class="panel" style="flex:2 1 520px;min-width:0"><h2>每日收款</h2><div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col">日期</th><th scope="col">收款</th><th scope="col">網上</th><th scope="col">店內</th><th scope="col">筆數</th><th scope="col" style="width:40%"></th></tr></thead><tbody id="byday"></tbody></table></div></section>
+    <section class="panel" style="flex:1 1 300px"><h2>付款方式</h2><table class="t"><tbody id="bymethod"></tbody></table></section>
+  </div>
+  <div class="grid2" style="margin-top:24px">
+    <section class="panel" style="flex:1 1 300px"><h2>預約</h2><table class="t"><tbody id="bystatus"></tbody></table></section>
+    <section class="panel" style="flex:1 1 300px"><h2>療程</h2><table class="t"><tbody id="byservice"></tbody></table></section>
+    <section class="panel" style="flex:1 1 300px"><h2>治療師</h2><table class="t"><tbody id="bytherapist"></tbody></table></section>
+  </div>
+  <div class="grid2" style="margin-top:24px">
+    <section class="panel" style="flex:1 1 300px"><h2>客人</h2><table class="t"><tbody id="customers"></tbody></table></section>
+    <section class="panel" style="flex:1 1 300px"><h2>套票</h2><table class="t"><tbody id="packs"></tbody></table></section>
+    <section class="panel" style="flex:1 1 300px"><h2>時段分佈</h2><table class="t"><tbody id="byhour"></tbody></table></section>
+  </div>
+</main>
+</div>
+<script src="/admin/admin.js"></script>
+<script>WS.reports();</script>
+</body></html>

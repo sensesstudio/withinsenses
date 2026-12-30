@@ -413,7 +413,7 @@ async function getBooking(id, customerId = null) {
 }
 
 /* ===================== 路由 ===================== */
-function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin }) {
+function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin, staffAuth }) {
   const json = (res, code, obj, extra) => send(res, code, JSON.stringify(obj), 'application/json', { 'Cache-Control': 'no-store', ...extra });
 
   async function customerRoutes(req, res, url, p) {
@@ -486,9 +486,77 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
   }
 
   async function adminRoutes(req, res, url, p) {
-    const staff = readSession(req); if (!staff) throw new ApiError(401, 'login_required');
-    const actor = 'staff:' + staff;
+    const me = await staffAuth.resolve(readSession(req)); if (!me) throw new ApiError(401, 'login_required');
+    const actor = 'staff:' + me.u;
+    const need = perm => { if (!staffAuth.can(me, perm)) throw new ApiError(403, 'forbidden'); };
+    // 依功能分組的權限檢查
+    if (/^\/admin\/api\/(settings|services)/.test(p)) need('pricing');
+    else if (/^\/admin\/api\/(purchases|checkouts)/.test(p)) need('payments');
+    else if (/^\/admin\/api\/reports/.test(p)) need('reports');
+    else if (/^\/admin\/api\/staff(\/|$)/.test(p) && !/^\/admin\/api\/staff\/me/.test(p)) need('staff');
+    else if (/^\/admin\/api\/therapists(\/\d+|$)/.test(p) && req.method !== 'GET') need('therapists');
+    else if (/^\/admin\/api\/emails/.test(p)) need('notifications');
     let m;
+    /* ---- 員工帳戶 ---- */
+    if (p === '/admin/api/staff/me') {
+      if (req.method === 'POST') { // 改自己密碼
+        const b = await readJson(req); if (me.env) throw bad('env_account');
+        const row = (await db.q('select password_hash from staff where id=$1', [me.id])).rows[0];
+        if (!staffAuth.verifyPassword(b.current || '', row.password_hash)) throw bad('wrong_password');
+        if (String(b.password || '').length < 8) throw bad('weak_password');
+        await db.q('update staff set password_hash=$1 where id=$2', [staffAuth.hashPassword(b.password), me.id]); return json(res, 200, { ok: true });
+      }
+      return json(res, 200, { me: { id: me.id, u: me.u, name: me.name, role: me.role, env: !!me.env }, roles: staffAuth.ROLES, perms: staffAuth.PERMS });
+    }
+    if (p === '/admin/api/staff' && req.method === 'GET') {
+      const rows = (await db.q('select id, username, name, role, active, created_at, last_login_at from staff order by active desc, id')).rows;
+      return json(res, 200, { staff: rows.map(r => ({ id: r.id, username: r.username, name: r.name, role: r.role, active: r.active, createdAt: r.created_at, lastLoginAt: r.last_login_at })), envUsers: staffAuth.envUsers().map(x => x.user), roles: staffAuth.ROLES, perms: staffAuth.PERMS });
+    }
+    if (p === '/admin/api/staff' && req.method === 'POST') {
+      const b = await readJson(req); const username = String(b.username || '').trim().toLowerCase();
+      if (!/^[a-z0-9._-]{2,30}$/.test(username)) throw bad('bad_username');
+      if (!staffAuth.ROLES[b.role]) throw bad('bad_role'); if (String(b.password || '').length < 8) throw bad('weak_password');
+      if ((await db.q('select 1 from staff where username=$1', [username])).rowCount) throw bad('username_taken');
+      const r = await db.q('insert into staff (username, name, role, password_hash) values ($1,$2,$3,$4) returning id', [username, String(b.name || '').trim().slice(0, 60), b.role, staffAuth.hashPassword(b.password)]);
+      return json(res, 201, { id: r.rows[0].id });
+    }
+    if ((m = /^\/admin\/api\/staff\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await readJson(req), id = Number(m[1]);
+      const row = (await db.q('select * from staff where id=$1', [id])).rows[0]; if (!row) throw new ApiError(404, 'not_found');
+      if (b.role != null) { if (!staffAuth.ROLES[b.role]) throw bad('bad_role'); if (id === me.id && b.role !== 'owner') throw bad('self_demote'); }
+      if (b.active === false) { if (id === me.id) throw bad('self_disable'); if (row.role === 'owner' && (await db.q(`select 1 from staff where role='owner' and active and id<>$1 limit 1`, [id])).rowCount === 0 && !staffAuth.envUsers().length) throw bad('last_owner'); }
+      if (b.password != null && String(b.password).length < 8) throw bad('weak_password');
+      await db.q('update staff set name=coalesce($1,name), role=coalesce($2,role), active=coalesce($3,active), password_hash=coalesce($4,password_hash) where id=$5', [b.name != null ? String(b.name).trim().slice(0, 60) : null, b.role ?? null, b.active ?? null, b.password != null ? staffAuth.hashPassword(b.password) : null, id]);
+      return json(res, 200, { ok: true });
+    }
+    /* ---- 報表 ---- */
+    if (p === '/admin/api/reports' && req.method === 'GET') {
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to'); if (!isDate(from) || !isDate(to) || to < from) throw bad('bad_date');
+      const a = at(from, '00:00'), b2 = at(addDays(to, 1), '00:00');
+      const q = (sql, params = []) => db.q(sql, [a, b2, ...params]);
+      const [byDay, byMethod, byStatus, byService, byHour, byTherapist, customers, packs, liability] = await Promise.all([
+        q(`with x as (select at, amount, channel from (
+              select co.paid_at as at, co.amount, 'online' as channel from checkouts co where co.status in ('paid','refunded') and co.paid_at is not null
+              union all select b.created_at, b.amount, 'store' from bookings b where b.payment not in ('online','pack','unpaid','') and b.status<>'cancelled'
+              union all select p.purchased_at, p.price, 'store' from packs p where p.payment<>'online') y)
+            select to_char((at at time zone 'Asia/Hong_Kong')::date, 'YYYY-MM-DD') as day, sum(amount)::int as total, sum(amount) filter (where channel='online')::int as online, count(*)::int as n from x where at >= $1 and at < $2 group by 1 order by 1`),
+        q(`select method, sum(amount)::int as total, count(*)::int as n from (
+              select 'online' as method, co.amount, co.paid_at as at from checkouts co where co.status='paid'
+              union all select b.payment, b.amount, b.created_at from bookings b where b.payment not in ('online','pack','unpaid','') and b.status<>'cancelled'
+              union all select p.payment, p.price, p.purchased_at from packs p where p.payment<>'online') x where at >= $1 and at < $2 group by 1 order by 2 desc`),
+        q(`select status, count(*)::int as n from bookings where starts_at >= $1 and starts_at < $2 group by 1`),
+        q(`select s.minutes, s.area, count(*)::int as n, count(*) filter (where b.status='completed')::int as done from bookings b join services s on s.id=b.service_id where b.starts_at >= $1 and b.starts_at < $2 and b.status<>'cancelled' group by 1,2 order by 1`),
+        q(`select extract(hour from starts_at at time zone 'Asia/Hong_Kong')::int as hour, count(*)::int as n from bookings where starts_at >= $1 and starts_at < $2 and status<>'cancelled' group by 1 order by 1`),
+        q(`select coalesce(t.name,'未編配') as therapist, count(*)::int as n, coalesce(sum(s.minutes),0)::int as minutes, count(*) filter (where b.status='completed')::int as done from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id where b.starts_at >= $1 and b.starts_at < $2 and b.status<>'cancelled' group by 1 order by 2 desc`),
+        q(`select count(*) filter (where created_at >= $1 and created_at < $2)::int as new_customers,
+              (select count(distinct customer_id) from bookings where starts_at >= $1 and starts_at < $2 and status<>'cancelled')::int as active_customers,
+              (select count(distinct b.customer_id) from bookings b where b.starts_at >= $1 and b.starts_at < $2 and b.status<>'cancelled' and exists (select 1 from bookings o where o.customer_id=b.customer_id and o.status='completed' and o.starts_at < $1))::int as returning_customers
+            from customers`),
+        q(`select count(*)::int as sold, coalesce(sum(price),0)::int as revenue, coalesce(sum(total),0)::int as credits from packs where purchased_at >= $1 and purchased_at < $2`),
+        db.q(`select coalesce(sum(remaining),0)::int as credits, coalesce(sum(round(price::numeric * remaining / total)),0)::int as value from packs where remaining > 0 and (expires_at is null or expires_at > now())`),
+      ]);
+      return json(res, 200, { from, to, byDay: byDay.rows.map(r => ({ day: r.day, total: r.total, online: r.online || 0, n: r.n })), byMethod: byMethod.rows, byStatus: Object.fromEntries(byStatus.rows.map(r => [r.status, r.n])), byService: byService.rows, byHour: byHour.rows, byTherapist: byTherapist.rows, customers: customers.rows[0], packs: packs.rows[0], liability: liability.rows[0] });
+    }
     if (p === '/admin/api/meta') return json(res, 200, { therapists: await therapists(), services: (await services()).map(svcOut), hours: await setting('hours'), policy: await setting('policy') });
     if (p === '/admin/api/calendar') {
       const from = url.searchParams.get('from'); if (!isDate(from)) throw bad('bad_date');
@@ -497,9 +565,11 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       return json(res, 200, { from, days, bookings: rows, today: hkDate(new Date()) });
     }
     if (p === '/admin/api/emails' && req.method === 'GET') {
-      const cid = url.searchParams.get('customer');
-      const rows = (await db.q(`select e.id, e.kind, e.to_email, e.subject, e.status, e.error, e.created_at, e.sent_at, b.ref as booking_ref from emails e left join bookings b on b.id=e.booking_id where ($1::bigint is null or e.customer_id=$1) order by e.id desc limit 100`, [cid || null])).rows;
-      return json(res, 200, { emails: rows.map(e => ({ id: e.id, kind: e.kind, to: e.to_email, subject: e.subject, status: e.status, error: e.error, createdAt: e.created_at, sentAt: e.sent_at, bookingRef: e.booking_ref })), configured: mail.isConfigured() });
+      const cid = url.searchParams.get('customer'), kind = url.searchParams.get('kind') || '', status = url.searchParams.get('status') || '', q = String(url.searchParams.get('q') || '').trim();
+      const rows = (await db.q(`select e.id, e.kind, e.to_email, e.subject, e.status, e.error, e.created_at, e.sent_at, b.ref as booking_ref, c.name as customer_name, c.id as customer_id from emails e left join bookings b on b.id=e.booking_id left join customers c on c.id=e.customer_id
+          where ($1::bigint is null or e.customer_id=$1) and ($2 = '' or e.kind=$2) and ($3 = '' or e.status=$3) and ($4 = '' or c.name ilike '%'||$4||'%' or e.to_email ilike '%'||$4||'%' or e.subject ilike '%'||$4||'%') order by e.id desc limit 200`, [cid || null, kind, status, q])).rows;
+      const sums = (await db.q(`select status, count(*)::int as n from emails where created_at > now() - interval '30 days' group by 1`)).rows;
+      return json(res, 200, { emails: rows.map(e => ({ id: e.id, kind: e.kind, to: e.to_email, subject: e.subject, status: e.status, error: e.error, createdAt: e.created_at, sentAt: e.sent_at, bookingRef: e.booking_ref, customer: e.customer_name, customerId: e.customer_id })), configured: mail.isConfigured(), sums: Object.fromEntries(sums.map(r => [r.status, r.n])) });
     }
     if ((m = /^\/admin\/api\/emails\/(\d+)\/resend$/.exec(p)) && req.method === 'POST') {
       return json(res, 200, { status: await deliverEmail(m[1]) });
