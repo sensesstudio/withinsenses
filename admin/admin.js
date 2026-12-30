@@ -13,7 +13,7 @@ const addDays = (s, n) => { const x = D(s); x.setDate(x.getDate() + n); return k
 const md = s => { const d = D(s); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; };
 const mdw = s => md(s) + '（' + WD[D(s).getDay()] + '）';
 const ymd = s => { const d = new Date(s); return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日'; };
-const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', card: '信用卡（網上）', first: '首次體驗價' };
+const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', card: '信用卡（網上）', online: '網上付款（Stripe）', first: '首次體驗價' };
 const payLabel = b => (PAY[b.payment] || b.payment || '—') + (b.amount ? ' · ' + money(b.amount) : '');
 const STATUS = { confirmed: '已確認', completed: '已完成', cancelled: '已取消', no_show: '缺席' };
 const $ = id => document.getElementById(id);

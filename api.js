@@ -1,5 +1,6 @@
 // 客人 API（/api/*）及後台 API（/admin/api/*）。所有時間按香港時區計算。
 const db = require('./db');
+const stripe = require('./stripe');
 
 const HK = '+08:00';
 const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -56,7 +57,8 @@ async function availability(date, { ignoreBookingId = null } = {}) {
   const hours = await setting('hours');
   const open = tToM(hours.open), close = tToM(hours.close), step = hours.step;
   const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
-  const rows = (await db.q(`select starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)`, [dayStart, dayEnd, ignoreBookingId])).rows
+  const rows = (await db.q(`select starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)
+      union all select starts_at, ends_at from checkouts where kind='booking' and status='pending' and hold_expires_at > now() and starts_at < $2 and ends_at > $1`, [dayStart, dayEnd, ignoreBookingId])).rows
     .map(r => ({ s: (r.starts_at - dayStart) / 6e4, e: (r.ends_at - dayStart) / 6e4 })).sort((a, b) => a.s - b.s);
   const staff = await therapistWindows(date);
   const now = new Date(), todayHK = hkDate(now), nowM = tToM(hkTime(now));
@@ -104,6 +106,9 @@ async function meOut(c) {
   return { id: c.id, provider: 'google', name: c.name, phone: c.phone, email: c.email, healthNotes: c.health_notes, newClient: await isNewClient(c.id), packs: await packsOf(c.id) };
 }
 
+function readRaw(req) {
+  return new Promise(resolve => { const chunks = []; let n = 0; req.on('data', c => { n += c.length; if (n > 1e6) req.destroy(); else chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); });
+}
 async function readJson(req) {
   return new Promise((resolve, reject) => { let b = ''; req.on('data', c => { b += c; if (b.length > 2e5) req.destroy(); }); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { reject(bad('bad_json')); } }); });
 }
@@ -122,6 +127,114 @@ async function refundPack(c, booking, actor) {
   await c.query('insert into pack_ledger (pack_id, booking_id, delta, note, actor) values ($1,$2,1,$3,$4)', [booking.pack_id, booking.id, '取消退回', actor]);
 }
 const isOverlap = e => e.code === '23P01' && /one_room/.test(e.constraint || e.message);
+const isHoldOverlap = e => e.code === '23P01' && /checkout_hold/.test(e.constraint || e.message);
+/** 套票有效期：5 次 3 個月、10 次 6 個月，由購買當日（香港時間）起計，到期日當天仍可使用。*/
+const PACK_MONTHS = { 5: 3, 10: 6 };
+const PACK_EXPIRY_SQL = `(((now() at time zone 'Asia/Hong_Kong')::date + make_interval(months => $M) + interval '1 day')::timestamp at time zone 'Asia/Hong_Kong')`;
+const packExpirySql = param => PACK_EXPIRY_SQL.replace('$M', param);
+
+/* ===================== 網上付款（Stripe Checkout） ===================== */
+const HOLD_MINUTES = 31; // Stripe 付款頁最短有效期為 30 分鐘，時段保留比它長一點
+const checkoutOut = c => ({ id: c.id, kind: c.kind, status: c.status, amount: c.amount, bookingRef: c.booking_ref || null, packRef: c.pack_ref || null });
+const expireStaleHolds = () => db.q(`update checkouts set status='expired' where status='pending' and hold_expires_at < now()`);
+
+/** 開始一筆網上付款：預約類先保留時段，然後建立 Stripe 付款頁。回傳付款頁網址。*/
+async function startCheckout(c, body, origin) {
+  if (!stripe.isOpen()) throw new ApiError(503, 'payments_closed');
+  if (!(c.name && digits(c.phone).length >= 8 && emailOk(c.email))) throw bad('profile_incomplete');
+  const svc = (await db.q('select * from services where minutes=$1 and active', [Number(body.minutes)])).rows[0];
+  if (!svc) throw bad('bad_service');
+  await expireStaleHolds();
+  let row;
+  if (body.kind === 'pack') {
+    const total = Number(body.total);
+    const amount = total === 5 ? svc.price_pack5 : total === 10 ? svc.price_pack10 : null;
+    if (!amount) throw bad('bad_pack');
+    row = (await db.q(`insert into checkouts (customer_id, kind, service_id, pack_total, amount, price_kind, hold_expires_at) values ($1,'pack',$2,$3,$4,'pack',now() + make_interval(mins => $5)) returning *`,
+      [c.id, svc.id, total, amount, HOLD_MINUTES])).rows[0];
+  } else {
+    if (body.termsAccepted !== true) throw bad('terms_required');
+    if (!isDate(body.date) || !isTime(body.time)) throw bad('bad_slot');
+    const start = await withinWindow(body.date, body.time, svc.minutes);
+    const end = new Date(start.getTime() + svc.minutes * 6e4);
+    const slot = (await availability(body.date)).slots.find(x => x.time === body.time);
+    if (!slot || slot.max < svc.minutes) throw new ApiError(409, slot && slot.noStaff ? 'no_staff' : 'slot_taken');
+    const first = await isNewClient(c.id) && svc.price_first != null;
+    const amount = first ? svc.price_first : svc.price_single;
+    const notes = String(body.healthNotes || '').slice(0, 2000);
+    try {
+      row = (await db.q(`insert into checkouts (customer_id, kind, service_id, starts_at, ends_at, amount, price_kind, health_notes, hold_expires_at) values ($1,'booking',$2,$3,$4,$5,$6,$7,now() + make_interval(mins => $8)) returning *`,
+        [c.id, svc.id, start, end, amount, first ? 'first' : 'single', notes, HOLD_MINUTES])).rows[0];
+    } catch (e) { if (isHoldOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
+    if (body.healthNotes != null) await db.q('update customers set health_notes=$1 where id=$2', [notes, c.id]);
+  }
+  try {
+    const name = row.kind === 'pack'
+      ? `Within Senses - Recovery Massage ${svc.minutes} 分鐘 ${row.pack_total} 次套票`
+      : `Within Senses - Recovery Massage ${svc.minutes} 分鐘 · ${hkDate(row.starts_at)} ${hkTime(row.starts_at)}`;
+    const session = await stripe.createCheckoutSession({
+      amountHkd: row.amount, name, email: c.email, reference: 'CO-' + row.id,
+      successUrl: `${origin}/?paid=1&co=${row.id}`, cancelUrl: `${origin}/?pay_cancelled=1&co=${row.id}`,
+      expiresAt: new Date(Date.now() + 30 * 6e4 + 15e3), metadata: { checkout_id: String(row.id), kind: row.kind },
+    });
+    if (!session.url || !session.id) throw new Error('stripe returned no checkout url');
+    await db.q('update checkouts set stripe_session_id=$1 where id=$2', [session.id, row.id]);
+    return { id: row.id, url: session.url, amount: row.amount };
+  } catch (e) {
+    // 付款頁開不到：立即放回時段
+    await db.q(`update checkouts set status='failed' where id=$1`, [row.id]);
+    console.error('checkout start failed', e.message);
+    throw new ApiError(502, 'payment_unavailable');
+  }
+}
+
+/** Stripe 通知付款成功：建立預約或套票。同一筆付款重複通知不會重複建立。*/
+async function fulfilCheckout(sessionId, paymentIntent) {
+  const outcome = await db.tx(async c => {
+    const co = (await c.query('select * from checkouts where stripe_session_id=$1 for update', [sessionId])).rows[0];
+    if (!co) return { result: 'unknown' };
+    if (co.status === 'paid' || co.status === 'refunded') return { result: 'already_handled' };
+    const actor = 'customer:' + co.customer_id;
+    if (co.kind === 'pack') {
+      const p = (await c.query(`insert into packs (customer_id, service_id, total, remaining, price, payment, expires_at) values ($1,$2,$3,$3,$4,'online',${packExpirySql('$5::int')}) returning id`,
+        [co.customer_id, co.service_id, co.pack_total, co.amount, PACK_MONTHS[co.pack_total]])).rows[0];
+      await c.query('insert into pack_ledger (pack_id, delta, note, actor) values ($1,$2,$3,$4)', [p.id, co.pack_total, '網上購買套票', actor]);
+      await c.query(`update checkouts set status='paid', paid_at=now(), pack_id=$1, stripe_payment_intent=$2 where id=$3`, [p.id, paymentIntent, co.id]);
+      return { result: 'pack_created' };
+    }
+    // 預約：時段可能已被其他人取得（保留過期後才付款，或員工在付款期間落單）。用 savepoint 嘗試建立。
+    await c.query('savepoint make_booking');
+    try {
+      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, payment, amount, health_notes, source) values ($1,$2,$3,$4,'online',$5,$6,'online') returning id`,
+        [co.customer_id, co.service_id, co.starts_at, co.ends_at, co.amount, co.health_notes])).rows[0];
+      await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'created', actor, { payment: 'online', amount: co.amount, source: 'online', checkout: co.id }]);
+      await c.query(`update checkouts set status='paid', paid_at=now(), booking_id=$1, stripe_payment_intent=$2 where id=$3`, [b.id, paymentIntent, co.id]);
+      return { result: 'booking_confirmed' };
+    } catch (e) {
+      if (!isOverlap(e)) throw e;
+      await c.query('rollback to savepoint make_booking');
+      await c.query(`update checkouts set status='refunded', paid_at=now(), stripe_payment_intent=$1 where id=$2`, [paymentIntent, co.id]);
+      return { result: 'refund_needed', paymentIntent };
+    }
+  });
+  if (outcome.result === 'refund_needed') {
+    try { await stripe.refund(outcome.paymentIntent); }
+    catch (e) { console.error('REFUND FAILED — refund manually in Stripe:', outcome.paymentIntent, e.message); }
+  }
+  return outcome.result;
+}
+const releaseCheckout = (sessionId, status) => db.q(`update checkouts set status=$2 where stripe_session_id=$1 and status='pending'`, [sessionId, status]);
+
+/** 處理 Stripe webhook。回傳 HTTP 狀態碼。*/
+async function handleStripeEvent(event) {
+  const s = event && event.data && event.data.object;
+  if (!s || !s.id) return 200;
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    if (s.payment_status === 'paid') await fulfilCheckout(s.id, typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || null);
+  } else if (event.type === 'checkout.session.expired') await releaseCheckout(s.id, 'expired');
+  else if (event.type === 'checkout.session.async_payment_failed') await releaseCheckout(s.id, 'failed');
+  return 200;
+}
 
 async function createBooking({ customerId, minutes, date, time, payment, amount, therapistId = null, healthNotes = '', source, actor }) {
   const svc = (await db.q('select * from services where minutes=$1 and active', [minutes])).rows[0];
@@ -185,7 +298,7 @@ async function getBooking(id, customerId = null) {
 }
 
 /* ===================== 路由 ===================== */
-function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS }) {
+function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin }) {
   const json = (res, code, obj, extra) => send(res, code, JSON.stringify(obj), 'application/json', { 'Cache-Control': 'no-store', ...extra });
 
   async function customerRoutes(req, res, url, p) {
@@ -194,7 +307,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
 
     if (p === '/api/config') {
       const [svc, hours, policy, location] = await Promise.all([services(), setting('hours'), setting('policy'), setting('location')]);
-      return json(res, 200, { services: svc.map(svcOut), hours, policy, location });
+      return json(res, 200, { services: svc.map(svcOut), hours, policy, location, payments: stripe.isOpen(), paymentsTest: stripe.isOpen() && stripe.isTestMode() });
     }
     if (p === '/api/me') {
       const c = await customerForCookie(user);
@@ -231,6 +344,22 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       return json(res, 201, { booking: bookingOut(await getBooking(id)), user: await meOut(c) });
     }
     let m;
+    if (p === '/api/checkout' && req.method === 'POST') {
+      const c = await me();
+      return json(res, 201, await startCheckout(c, await readJson(req), origin(req)));
+    }
+    if ((m = /^\/api\/checkout\/(\d+)(\/cancel)?$/.exec(p))) {
+      const c = await me();
+      const find = async () => (await db.q(`select co.*, b.ref as booking_ref, p.ref as pack_ref from checkouts co left join bookings b on b.id=co.booking_id left join packs p on p.id=co.pack_id where co.id=$1 and co.customer_id=$2`, [m[1], c.id])).rows[0];
+      let co = await find(); if (!co) throw new ApiError(404, 'not_found');
+      if (m[2] && req.method === 'POST' && co.status === 'pending') {
+        // 客人在付款頁按返回：放回時段，並令 Stripe 付款頁失效
+        await db.q(`update checkouts set status='expired' where id=$1 and status='pending'`, [co.id]);
+        if (co.stripe_session_id) await stripe.expireCheckoutSession(co.stripe_session_id).catch(e => console.warn('expire session failed', e.message));
+        co = await find();
+      }
+      return json(res, 200, { checkout: checkoutOut(co), user: await meOut(c) });
+    }
     if ((m = /^\/api\/bookings\/(\d+)\/(cancel|reschedule)$/.exec(p)) && req.method === 'POST') {
       const c = await me(); const b = await getBooking(m[1], c.id);
       if (m[2] === 'cancel') await cancelBooking(b, 'customer:' + c.id);
@@ -351,7 +480,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const svc = (await db.q('select * from services where minutes=$1', [Number(b.minutes)])).rows[0];
       if (!svc || ![5, 10].includes(total)) throw bad('bad_pack');
       const price = b.price != null ? Number(b.price) : (total === 5 ? svc.price_pack5 : svc.price_pack10);
-      const r = await db.q('insert into packs (customer_id, service_id, total, remaining, price, payment, note) values ($1,$2,$3,$3,$4,$5,$6) returning id', [m[1], svc.id, total, price || 0, String(b.payment || ''), String(b.note || '').slice(0, 500)]);
+      const r = await db.q(`insert into packs (customer_id, service_id, total, remaining, price, payment, note, expires_at) values ($1,$2,$3,$3,$4,$5,$6,${packExpirySql('$7::int')}) returning id`, [m[1], svc.id, total, price || 0, String(b.payment || ''), String(b.note || '').slice(0, 500), PACK_MONTHS[total]]);
       await db.q('insert into pack_ledger (pack_id, delta, note, actor) values ($1,$2,$3,$4)', [r.rows[0].id, total, '購買套票', actor]);
       return json(res, 201, { packs: await packsOf(m[1]) });
     }
@@ -371,6 +500,16 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
     const isCustomer = p === '/api' || p.startsWith('/api/'), isAdmin = p.startsWith('/admin/api/');
     if (!isCustomer && !isAdmin) return false;
     if (!db.isReady()) { json(res, 503, { error: 'db_not_ready', detail: db.lastError() }); return true; }
+    if (p === '/api/stripe/webhook') {
+      if (req.method !== 'POST') { json(res, 405, { error: 'method_not_allowed' }); return true; }
+      const raw = await readRaw(req);
+      const event = stripe.verifyWebhook(raw, req.headers['stripe-signature']);
+      if (!event) { json(res, 400, { error: 'bad_signature' }); return true; }
+      // 處理失敗回 500，Stripe 會自動重試
+      try { json(res, await handleStripeEvent(event), { received: true }); }
+      catch (e) { console.error('stripe webhook error', event.type, e); json(res, 500, { error: 'server_error' }); }
+      return true;
+    }
     try {
       const handled = isAdmin ? await adminRoutes(req, res, url, p) : await customerRoutes(req, res, url, p);
       if (handled === false) json(res, 404, { error: 'not_found' });

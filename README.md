@@ -7,7 +7,7 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 **系統分兩種模式，由有沒有 `DATABASE_URL` 決定：**
 
 - **已接資料庫（正式）**：客戶、預約、套票、治療師編配全部存入 Postgres。客人可以 Google 登入、查看及改期／取消預約、用套票餘額網上預約。
-  後台可以替客人落單、出售套票、編配治療師、改期、取消、寫備註。網上信用卡付款要等第 3 階段接 Stripe，之前非套票客人會見到「請 WhatsApp 預約」。
+  後台可以替客人落單、出售套票、編配治療師、改期、取消、寫備註。網上信用卡付款（Stripe）要設定好下面「網上付款」一節的三個變數才會開放，之前非套票客人會見到「請 WhatsApp 預約」。
 - **未接資料庫（示範）**：所有資料是瀏覽器內的假資料，頁頂有「示範版本」提示。
 
 | 階段 | 內容 | 狀態 |
@@ -15,7 +15,7 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 | 1 | 設計稿及功能規格放入 repo | 完成 |
 | 1.5 | 前端示範版（預約流程及後台畫面）部署到 Railway | 完成 |
 | 2 | 資料庫及後台：服務價目、時段、預約、客戶、套票 | 已做，等 Railway 接上 Postgres |
-| 3 | 前台預約流程，接 Stripe 測試模式 | 未開始 |
+| 3 | 前台預約流程，接 Stripe 測試模式 | 程式已做，未用真 Stripe 測試密鑰試過 |
 | 4 | 登入、通知電郵、取消及改期規則 | Google 登入已做，其餘未開始 |
 | 5 | 測試通過後，轉 Stripe 正式模式及接上正式網域 | 未開始 |
 
@@ -97,6 +97,33 @@ Railway 重新部署後，`https://withinsenses.com/health` 會顯示 `"googleCo
 改完 Variables 後 Railway 會自動重新部署。登入後保持登入 14 日；同一 IP 連續輸錯 10 次會鎖 15 分鐘。
 這是第 2 階段之前的簡單做法；正式版會改為資料庫內的員工帳戶及權限（規格第 8 節）。
 
+## 網上付款（Stripe）
+
+客人按「前往付款」後，伺服器保留時段約 30 分鐘，並轉到 Stripe 的付款頁。Stripe 通知付款成功後，系統才確認預約或開出套票。
+付款失敗、過期或客人返回，時段會放回。如果客人在保留過期後才付款，而時段已被其他人預約，系統會自動全數退款。
+套票有效期：5 次 3 個月，10 次 6 個月，綁定療程長度。
+
+在 Railway 的 Variables 設定（**密鑰只放 Railway，不要放入 repo 或對話**）：
+
+| 變數 | 內容 |
+|---|---|
+| `STRIPE_SECRET_KEY` | Stripe Secret key。測試階段用 `sk_test_` 開頭的 |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook 的 Signing secret，`whsec_` 開頭 |
+| `BOOKING_OPEN` | `true` 才開放網上付款 |
+
+三個缺任何一個，網上付款都不會開放。Publishable key 用不著（付款頁由 Stripe 提供）。
+
+Stripe 後台 → Developers → Webhooks → Add endpoint：
+
+- 網址：`https://<你的網域>/api/stripe/webhook`
+- 事件：`checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`
+
+用測試密鑰時，頁頂會顯示「測試模式 · 付款不會真正扣數」。測試卡號 `4242 4242 4242 4242`，到期日填任何未來日期。
+
+未做：Promo Code（正式模式下已隱藏）、客人自行取消後的退款（要在 Stripe 後台手動退）、確認電郵。
+
+測試：`DATABASE_URL=postgres://...本機測試資料庫 node test/checkout.e2e.js`（會清空該資料庫）。
+
 ## 本機執行
 
 ```bash
@@ -108,7 +135,7 @@ ADMIN_USERS="test:test1234" npm start
 ## 開始第 2 階段之前需要
 
 - [x] 決定放在哪個平台運行：Railway（資料庫用 Railway Postgres，待開通）
-- [ ] Senses 名義的 Stripe 戶口（開發階段只需要測試密鑰）
+- [x] Senses 名義的 Stripe 戶口（開發階段只需要測試密鑰）
 - [ ] 預約網站的網域
 - [ ] Google 登入憑證
 - [ ] 指定一位技術負責人

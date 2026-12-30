@@ -18,7 +18,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, status: r.status });
   return j;
 }
-const ERR = { slot_taken: '此時段剛被預約，請選其他時間', within_cancel_window: '預約時間 12 小時內不能取消，只可改期', same_day_only: '預約時間 12 小時內只可改至當日其他時段', no_pack_credit: '套票餘額不足', profile_incomplete: '請先填寫姓名、電話及電郵', payment_not_ready: '網上付款即將開通，暫時只接受套票扣減', in_past: '此時段已過', outside_hours: '此時段不在營業時間內', login_required: '請先登入' };
+const ERR = { slot_taken: '此時段剛被預約，請選其他時間', within_cancel_window: '預約時間 12 小時內不能取消，只可改期', same_day_only: '預約時間 12 小時內只可改至當日其他時段', no_pack_credit: '套票餘額不足', profile_incomplete: '請先填寫姓名、電話及電郵', payment_not_ready: '網上付款即將開通，暫時只接受套票扣減', payments_closed: '網上付款暫未開通，請 WhatsApp 9881 0801 預約', payment_unavailable: '暫時未能連接付款系統，請稍後再試，你未被收費', terms_required: '請先同意預約條款', no_staff: '此時段暫時未有治療師，請選其他時間', bad_pack: '此套票暫不提供', in_past: '此時段已過', outside_hours: '此時段不在營業時間內', login_required: '請先登入' };
 const errMsg = e => ERR[e.code] || '暫時未能完成，請再試一次';
 const dKeyIdx = i => dKey(addDays(TODAY, i));
 function loadSlots(dateIdx, ignoreId) {
@@ -46,7 +46,7 @@ const GOOGLE_USER = { provider: 'google', name: '陳嘉欣', email: 'kayan.chan@
 // 示範開關：?returning=1（非首次客）、?pack=1（有套票）、?saved=1（有儲存卡）
 const Q = new URLSearchParams(location.search);
 const P = { newClient: Q.get('returning') !== '1', hasPack: Q.get('pack') === '1', hasSavedCard: Q.get('saved') === '1' };
-const CFG = { google: false }; // 由 /api/me 回傳：Google 登入是否已設定
+const CFG = { google: false, payments: false, paymentsTest: false }; // 由 /api/me 回傳：Google 登入是否已設定
 // 未有資料庫之前，Google 客人補填的電話／姓名暫存在此裝置
 const profileKey = u => 'ws_profile:' + u.id;
 const loadProfile = u => { try { return JSON.parse(localStorage.getItem(profileKey(u))) || {}; } catch { return {}; } };
@@ -87,11 +87,14 @@ function derive() {
   const saved = S.savedCard || (P.hasSavedCard ? { brand: 'Visa', last4: '4242' } : null);
   const bp = S.buyPack, bpDur = bp ? DUR.find(o => o.id === bp.dur) : null;
   const bpTotal = bp ? (bp.n === 5 ? bpDur.pack5 : bpDur.pack10) : 0;
-  const pay = S.pay || (!bp && hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
+  const pay = LIVE ? (!bp && hasPack && credits > 0 && S.pay !== 'card' ? 'pack' : 'card') : S.pay || (!bp && hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
   const usePack = !bp && hasPack && pay === 'pack' && credits > 0;
-  const promoOn = !bp && !!S.promoApplied && !usePack && price > 0;
+  const promoOn = !LIVE && !bp && !!S.promoApplied && !usePack && price > 0;
   const total = bp ? bpTotal : usePack ? 0 : price - (promoOn ? 50 : 0);
-  const methods = [
+  const methods = LIVE ? [
+    ...(hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
+    { id: 'card', label: '網上付款', meta: '信用卡 · 經 Stripe' },
+  ] : [
     ...(hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
     ...(saved ? [{ id: 'saved', label: saved.brand + ' •••• ' + saved.last4, meta: '已儲存' }] : []),
     { id: 'card', label: saved ? '使用其他卡' : '信用卡', meta: 'Visa · Mastercard' },
@@ -99,7 +102,7 @@ function derive() {
     { id: 'alipay', label: 'Alipay HK', meta: '' },
   ];
   const payLabel = pay === 'card' ? 'Visa •••• 4242' : methods.find(m => m.id === pay).label;
-  const payCta = usePack ? '確認預約' : pay === 'saved' ? '一按付款 ' + money(total) : pay === 'apple' ? 'Apple Pay 付款 ' + money(total) : '確認付款 ' + money(total);
+  const payCta = usePack ? '確認預約' : LIVE ? '前往付款 ' + money(total) : pay === 'saved' ? '一按付款 ' + money(total) : pay === 'apple' ? 'Apple Pay 付款 ' + money(total) : '確認付款 ' + money(total);
   const emailOk = /^\S+@\S+\.\S+$/.test(S.email.trim());
   const profileOk = S.phone.replace(/\D/g, '').length >= 8 && emailOk;
   return { credits, hasPack, selDate, selKey, resBooking, resDur, needMins, slotM, dur, price, endTime, saved, bp, bpDur, bpTotal, pay, usePack, promoOn, total, methods, payLabel, payCta, emailOk, profileOk };
@@ -209,6 +212,17 @@ const A = {
   payBack: () => set(S.buyPack ? { screen: S.payFrom || 'packs', buyPack: null } : { screen: 'details' }),
   confirmPay: () => {
     const d = derive();
+    if (LIVE && !d.usePack) {
+      // 正式付款：伺服器保留時段並開出 Stripe 付款頁，付款成功後才確認
+      if (!CFG.payments || S.busy || (!d.bp && !S.termsOk)) return;
+      set({ busy: true });
+      const body = d.bp ? { kind: 'pack', minutes: d.bp.dur, total: d.bp.n }
+        : { kind: 'booking', date: dKey(d.selDate), time: S.slot, minutes: S.dur, healthNotes: S.notes, termsAccepted: true };
+      api('/api/checkout', { method: 'POST', body })
+        .then(r => { try { sessionStorage.setItem('ws_pay', JSON.stringify({ co: r.id, date: body.date || null, slot: S.slot, dur: d.bp ? null : S.dur })); } catch {} location.href = r.url; })
+        .catch(e => { set({ busy: false }); flash(errMsg(e)); if (e.code === 'slot_taken' || e.code === 'no_staff') { clearSlots(); set({ screen: 'book', slot: null }); loadSlots(S.dateIdx); } });
+      return;
+    }
     if (d.bp) {
       const pid = 'PK-' + (401 + S.ownedPacks.length);
       set({ ownedPacks: [...S.ownedPacks, { id: pid, dur: d.bp.dur, n: d.bp.n, total: d.bpTotal, bought: new Date(), method: d.payLabel }], buyPack: null, pay: null,
@@ -414,16 +428,16 @@ V.pay = d => {
         <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px">${summary}${kv('聯絡', esc(S.name) + ' · ' + esc(S.phone))}</div>
         ${d.promoOn ? `<div class="kv" style="margin-top:10px"><span>Promo Code ${esc(S.promoApplied)}</span><span style="color:var(--sage-fg)">−$50</span></div>` : ''}
         <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:12px;color:var(--fg2)">${bp ? bp.n + ' 次套票總額' : d.usePack ? '套票扣減 1 次' : P.newClient ? '首次體驗價' : '單次'}</div><div class="serif" style="font-size:26px;color:var(--espresso)">${money(d.total)}</div></div></div>
-      ${bp ? '' : `<div class="label" style="margin-top:28px">PROMO CODE</div>
+      ${bp || LIVE ? '' : `<div class="label" style="margin-top:28px">PROMO CODE</div>
         <div style="margin-top:12px;display:flex;gap:8px;align-items:stretch"><div style="flex:1;min-width:0">${field({ model: 'promo', ph: '輸入 Promo Code' })}</div>${btn('套用', 'applyPromo', { v: 'sec', size: '', full: false })}</div>
         ${d.promoOn ? `<div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--sage-fg)"><span>已套用 ${esc(S.promoApplied)} · 減 $50（示範）</span><button class="ul" data-a="removePromo" style="font-size:11px">移除</button></div>` : ''}`}
       <div class="label" style="margin-top:28px">付款方式</div>
       <div style="margin-top:12px;background:var(--ivory);border-radius:20px;overflow:hidden;border:1px solid var(--border)">${methods}</div>
-      ${d.pay === 'card' ? `<div style="margin-top:14px;display:flex;flex-direction:column;gap:12px">
+      ${d.pay === 'card' && !LIVE ? `<div style="margin-top:14px;display:flex;flex-direction:column;gap:12px">
         <div class="field"><input type="text" placeholder="卡號（示範版本未開放輸入）" disabled></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><input type="text" placeholder="MM / YY" disabled></div><div class="field"><input type="text" placeholder="CVC" disabled></div></div>
         <div data-a="toggleRemember" style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:4px 2px"><div class="check ${S.rememberCard ? 'on' : ''}">${ICON.tick}</div><div style="font-size:13px;color:var(--espresso)">記住此卡，下次一按付款</div></div></div>` : ''}
-      <div style="margin-top:16px;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--fg3)">${ICON.lock}<span>正式版由 Stripe 安全處理，我們不會儲存你的卡號。示範版本不會收款。</span></div>
+      <div style="margin-top:16px;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--fg3)">${ICON.lock}<span>${LIVE ? '付款由 Stripe 安全處理，我們不會儲存你的卡號。按「前往付款」後會轉到 Stripe 付款頁，時段為你保留 30 分鐘。' : '正式版由 Stripe 安全處理，我們不會儲存你的卡號。示範版本不會收款。'}</span></div>
       ${bp ? '' : `<div class="label" style="margin-top:28px">預約條款</div>
         <div style="margin-top:12px;background:var(--ivory);border-radius:20px;border:1px solid var(--border);padding:16px 18px">
           <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.7;color:var(--espresso)">
@@ -433,15 +447,15 @@ V.pay = d => {
           <div data-a="toggleTerms" style="display:flex;align-items:center;gap:12px;cursor:pointer;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)"><div class="check ${S.termsOk ? 'on' : ''}">${ICON.tick}</div><div style="font-size:13px;color:var(--espresso);font-weight:400">我已閱讀並同意以上預約條款</div></div></div>`}
     </div>
     <div style="flex:1;min-height:24px"></div>
-    ${LIVE && !d.usePack ? '<p class="sub" style="margin:16px 22px 0;font-size:12px;color:var(--rust)">網上信用卡付款即將開通。暫時只有套票客人可以在網上完成預約，其他客人請 WhatsApp 9881 0801 預約。</p>' : ''}
-    <div class="cta">${btn(d.payCta, 'confirmPay', { disabled: (!bp && !S.termsOk) || S.busy || (LIVE && !bp && !d.usePack) })}</div></div>`;
+    ${LIVE && !d.usePack && !CFG.payments ? '<p class="sub" style="margin:16px 22px 0;font-size:12px;color:var(--rust)">網上信用卡付款即將開通。暫時只有套票客人可以在網上完成預約，其他客人請 WhatsApp 9881 0801 預約。</p>' : ''}
+    <div class="cta">${btn(d.payCta, 'confirmPay', { disabled: (!bp && !S.termsOk) || S.busy || (LIVE && !d.usePack && !CFG.payments) })}</div></div>`;
 };
 
 V.done = d => `<div class="screen">
   <div style="padding:80px 30px 0;text-align:center;position:relative"><img src="/submark.png" alt="" style="position:absolute;left:50%;top:10px;height:220px;transform:translateX(-50%);opacity:.07;pointer-events:none">
     <div style="width:56px;height:56px;border-radius:50%;background:var(--taupe);color:var(--ivory);display:flex;align-items:center;justify-content:center;margin:0 auto;position:relative">${ICON.tick.replace('width="14" height="14"', 'width="24" height="24"').replace('stroke-width:2', 'stroke-width:1.5')}</div>
     <h1 style="margin:24px 0 10px;position:relative">預約已確認</h1><p class="sub" style="position:relative">多謝你，${esc(S.name)}。我們會在預約前一天經 WhatsApp 提醒你。</p>
-    ${LIVE && S.donePay === '套票扣減 1 次' ? '' : '<p class="sub" style="position:relative;margin-top:10px;font-size:12px;color:var(--rust)">示範版本：這不是真正的預約，沒有收款，亦不會通知店舖。</p>'}</div>
+    ${LIVE ? '' : '<p class="sub" style="position:relative;margin-top:10px;font-size:12px;color:var(--rust)">示範版本：這不是真正的預約，沒有收款，亦不會通知店舖。</p>'}</div>
   <div class="card" style="margin:30px 22px 0;border-radius:24px;padding:20px 22px;border:1px solid var(--border);box-shadow:none;display:flex;flex-direction:column;gap:10px">
     ${kv('預約編號', `<span style="letter-spacing:.06em">${S.doneRef}</span>`)}${kv('療程', d.dur ? d.dur.label + ' · ' + d.dur.area : '')}${kv('日期', dLabel(d.selDate))}${kv('時間', S.slot + ' – ' + d.endTime)}${kv('已付', S.doneTotal + ' · ' + S.donePay)}</div>
   <div style="flex:1;min-height:24px"></div>
@@ -533,6 +547,37 @@ root.addEventListener('input', e => {
 });
 render();
 
+// 由 Stripe 付款頁返回：付款成功要等 Stripe 通知伺服器（通常數秒）才算確認
+async function afterStripe(co, paid) {
+  let saved = null; try { saved = JSON.parse(sessionStorage.getItem('ws_pay')); sessionStorage.removeItem('ws_pay'); } catch {}
+  const restore = () => {
+    if (!saved || String(saved.co) !== String(co) || !saved.date) return false;
+    for (let i = 0; i <= ADVANCE + 1; i++) if (dKeyIdx(i) === saved.date) { S.dateIdx = i; S.slot = saved.slot; S.dur = saved.dur; return true; }
+    return false;
+  };
+  if (!paid) {
+    try { await api('/api/checkout/' + co + '/cancel', { method: 'POST' }); } catch {}
+    clearSlots(); if (restore()) { S.slot = null; loadSlots(S.dateIdx); }
+    set({ screen: 'book' }); flash('付款未完成，你未被收費，時段已放回');
+    return;
+  }
+  set({ busy: true }); flash('正在確認付款…');
+  let r = null;
+  for (let i = 0; i < 15; i++) {
+    try { r = await api('/api/checkout/' + co); } catch { r = null; }
+    if (r && r.checkout.status !== 'pending') break;
+    await new Promise(ok => setTimeout(ok, 2000));
+  }
+  S.busy = false; clearSlots();
+  const st = r && r.checkout.status;
+  if (r && r.user) S.user = { ...S.user, ...r.user };
+  if (st === 'paid' && r.checkout.kind === 'pack') { loadMine(); set({ screen: 'history' }); flash('已購買套票 ' + (r.checkout.packRef || '')); }
+  else if (st === 'paid') { loadMine(); const ok = restore(); set(ok ? { doneRef: r.checkout.bookingRef, donePay: '網上付款', doneTotal: money(r.checkout.amount), termsOk: false, screen: 'done' } : { screen: 'mine' }); if (!ok) flash('預約已確認 ' + (r.checkout.bookingRef || '')); }
+  else if (st === 'refunded') { set({ screen: 'book', slot: null }); flash('此時段已被預約，款項會全數退回原本的付款方式'); }
+  else if (st === 'pending') { set({ screen: 'mine' }); flash('付款確認需時較長，請稍後在「我的預約」查看，或 WhatsApp 9881 0801'); }
+  else { set({ screen: 'book' }); flash('付款未完成，你未被收費'); }
+}
+
 // 啟動：讀取設定（價目、營業時間）及登入狀態
 (async () => {
   try { const st = await api('/api/status'); CFG.google = !!st.google; } catch {}
@@ -541,7 +586,12 @@ render();
     LIVE = true;
     DUR = cfg.services.map(s => ({ id: s.minutes, mins: s.minutes, label: s.label, area: s.area, first: s.first, single: s.single, pack5: s.pack5, pack10: s.pack10 }));
     OPEN = tToM(cfg.hours.open); CLOSE = tToM(cfg.hours.close); STEP = cfg.hours.step; ADVANCE = cfg.hours.advanceDays; CANCEL_HOURS = cfg.policy.cancelHours;
-    document.querySelector('.demo-bar') && (document.querySelector('.demo-bar').innerHTML = '網上信用卡付款即將開通 · 查詢及預約 WhatsApp <a href="https://wa.me/85298810801">9881 0801</a>');
+    CFG.payments = !!cfg.payments; CFG.paymentsTest = !!cfg.paymentsTest;
+    const bar = document.querySelector('.demo-bar');
+    if (bar) {
+      if (CFG.payments && !CFG.paymentsTest) bar.remove();
+      else bar.innerHTML = (CFG.payments ? '測試模式 · 付款不會真正扣數' : '網上信用卡付款即將開通') + ' · 查詢及預約 WhatsApp <a href="https://wa.me/85298810801">9881 0801</a>';
+    }
     // 今日已沒有可選時段（例如已過營業時間）就跳去明天
     const first = await loadSlots(S.dateIdx);
     if (first && !first.slots.some(x => x.max >= 30) && S.dateIdx === 0) { S.dateIdx = 1; loadSlots(1); }
@@ -555,8 +605,10 @@ render();
     if (resume && Q.get('signed_in')) { Object.assign(S, resume); login(u); }
     else set({ user: u, name: u.name, phone: u.phone, email: u.email, notes: u.healthNotes || '' });
     if (LIVE) loadMine();
+    if (LIVE && Q.get('co')) await afterStripe(Q.get('co'), !!Q.get('paid'));
   }
-  if (Q.has('signed_in') || Q.has('auth_error')) { Q.delete('signed_in'); Q.delete('auth_error'); history.replaceState(null, '', location.pathname + (Q.toString() ? '?' + Q : '')); }
+  ['paid', 'pay_cancelled', 'co'].forEach(k => Q.delete(k));
+  { Q.delete('signed_in'); Q.delete('auth_error'); history.replaceState(null, '', location.pathname + (Q.toString() ? '?' + Q : '')); }
   render();
 })();
 })();
