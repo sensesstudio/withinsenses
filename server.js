@@ -158,7 +158,7 @@ const server = http.createServer(async (req, res) => {
   const rel = p === '/' ? 'index.html' : p.slice(1);
   const file = inside(PUBLIC_DIR, rel);
   if (!file) return send(res, 403, 'Forbidden', 'text/plain; charset=utf-8');
-  serveFile(res, file, /\.(png|css|js)$/.test(file) ? { 'Cache-Control': 'public, max-age=3600' } : {});
+  serveFile(res, file, /\.png$/.test(file) ? { 'Cache-Control': 'public, max-age=3600' } : { 'Cache-Control': 'no-cache' });
 });
 
 db.migrate().then(ok => console.log(ok ? 'database ready' : 'running without database: ' + db.lastError()));

@@ -589,7 +589,7 @@ async function afterStripe(co, paid) {
     CFG.payments = !!cfg.payments; CFG.paymentsTest = !!cfg.paymentsTest;
     const bar = document.querySelector('.demo-bar');
     // 已接資料庫就不顯示頂部提示；只有用 Stripe 測試密鑰時提醒付款不是真的
-    if (bar && CFG.paymentsTest) { bar.innerHTML = '測試模式 · 付款不會真正扣數'; bar.hidden = false; }
+    if (bar && CFG.paymentsTest) { bar.innerHTML = '測試模式 · 付款不會真正扣數'; bar.hidden = false; } else if (bar) bar.remove();
     // 今日已沒有可選時段（例如已過營業時間）就跳去明天
     const first = await loadSlots(S.dateIdx);
     if (first && !first.slots.some(x => x.max >= 30) && S.dateIdx === 0) { S.dateIdx = 1; loadSlots(1); }
