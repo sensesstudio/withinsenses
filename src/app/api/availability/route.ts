@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, eq, gte, lt } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { bookings, locations, services } from "@/db/schema";
-import { formatMinute, listSlots, type Interval } from "@/lib/availability";
+import { locations, services } from "@/db/schema";
+import { formatMinute, listSlots } from "@/lib/availability";
+import { bookedIntervals } from "@/lib/checkout";
 import { addDays, isIsoDate, zonedInstant, zonedParts } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -44,21 +45,7 @@ export async function GET(request: NextRequest) {
 
   const dayStart = zonedInstant(date, 0, location.timezone);
   const dayEnd = zonedInstant(addDays(date, 1), 0, location.timezone);
-  const taken = await db
-    .select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt })
-    .from(bookings)
-    .where(
-      and(
-        eq(bookings.locationId, location.id),
-        eq(bookings.status, "confirmed"),
-        lt(bookings.startsAt, dayEnd),
-        gte(bookings.endsAt, dayStart),
-      ),
-    );
-  const booked: Interval[] = taken.map((b) => ({
-    start: zonedParts(b.startsAt, location.timezone).minute,
-    end: zonedParts(b.endsAt, location.timezone).minute,
-  }));
+  const booked = await bookedIntervals(db, location, dayStart, dayEnd, new Date());
 
   const slots = listSlots(location, duration, booked, date === now.date ? now.minute : undefined);
   return NextResponse.json({
