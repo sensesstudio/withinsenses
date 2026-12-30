@@ -88,8 +88,9 @@ export const customerPacks = pgTable(
     sessionsUsed: integer("sessions_used").notNull().default(0),
     amount: integer("amount").notNull(),
     purchasedAt: timestamp("purchased_at", { withTimezone: true }).notNull().defaultNow(),
-    // Expiry policy is not decided yet (docs/SPEC.md section 9), so it may be empty.
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    // 5-session packs last 3 months and 10-session packs 6 months (src/lib/packs.ts).
+    // A pack only pays for the session length in serviceId.
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("customer_packs_customer_idx").on(t.customerId)],
 );

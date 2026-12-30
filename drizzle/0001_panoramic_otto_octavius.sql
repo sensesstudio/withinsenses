@@ -1,0 +1,1 @@
+ALTER TABLE "customer_packs" ALTER COLUMN "expires_at" SET NOT NULL;

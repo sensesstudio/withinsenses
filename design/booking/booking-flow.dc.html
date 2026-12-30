@@ -100,7 +100,7 @@
                 </tbody>
               </table>
             </div>
-            <p style="margin:10px 2px 0;font-size:11px;line-height:1.7;color:var(--taupe)">5 次及 10 次為套票的每次價，點價錢可購買套票。<span onClick="{{ goPacks }}" style="border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400">查看套票總價</span></p>
+            <p style="margin:10px 2px 0;font-size:11px;line-height:1.7;color:var(--taupe)">5 次及 10 次為套票的每次價，點價錢可購買套票。5 次有效 3 個月，10 次有效 6 個月，只適用於同一療程長度。<span onClick="{{ goPacks }}" style="border-bottom:1px solid var(--clay);cursor:pointer;font-weight:400">查看套票總價</span></p>
           </div>
           <div style="flex:1;min-height:24px"></div>
           <div style="position:sticky;bottom:0;padding:22px 22px 44px;background:linear-gradient(to top,var(--cream) 72%,rgba(245,239,234,0))">
@@ -257,7 +257,7 @@
           </div>
           <div style="padding:24px 22px 0">
             <div style="font-size:10px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--taupe)">Recovery massage</div>
-            <p style="margin:10px 0 0;font-size:13px;line-height:1.7;color:var(--fg2)">每個療程長度的首次體驗價、單次、5 次及 10 次套票價錢。點套票價錢可直接購買。</p>
+            <p style="margin:10px 0 0;font-size:13px;line-height:1.7;color:var(--fg2)">每個療程長度的首次體驗價、單次、5 次及 10 次套票價錢。點套票價錢可直接購買。5 次套票有效期 3 個月，10 次套票 6 個月，由購買日起計；套票只適用於同一療程長度。</p>
           </div>
           <div style="padding:20px 22px 0;display:flex;flex-direction:column;gap:12px">
             <sc-for list="{{ packRows }}" as="p" hint-placeholder-count="4">
@@ -523,7 +523,7 @@
                   <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:38px;line-height:1">{{ k.n }}</div>
                   <div style="font-size:12px;opacity:.85">次餘額 · 共 {{ k.n }} 次</div>
                 </div>
-                <div style="font-size:12px;opacity:.75;margin-top:12px;line-height:1.6">購買日期 {{ k.when }} · 有效期 [待定]</div>
+                <div style="font-size:12px;opacity:.75;margin-top:12px;line-height:1.6">購買日期 {{ k.when }} · 有效期至 {{ k.expiry }}</div>
               </div>
             </sc-for>
             <sc-if value="{{ noPack }}" hint-placeholder-val="{{ false }}">
@@ -570,7 +570,7 @@
                 <div style="font-family:'Cormorant Garamond','Noto Serif TC',serif;font-size:38px;line-height:1">{{ credits }}</div>
                 <div style="font-size:12px;opacity:.85">次餘額</div>
               </div>
-              <div style="font-size:12px;opacity:.75;margin-top:8px;line-height:1.6">有效期至 {{ packExpiry }} · 付款時選「套票扣減」</div>
+              <div style="font-size:12px;opacity:.75;margin-top:8px;line-height:1.6">60 分鐘療程適用 · 有效期至 {{ packExpiry }}</div>
             </div>
           </sc-if>
           <div style="padding:26px 22px 0">
@@ -652,6 +652,9 @@ const dKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.ge
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); x.setHours(0, 0, 0, 0); return x; };
 const dLabel = d => (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）';
 const TODAY = addDays(new Date(), 0);
+const addMonths = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth() + n, 1); const last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); x.setDate(Math.min(d.getDate(), last)); return x; };
+const ymd = d => d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+const PACK_MONTHS = { 5: 3, 10: 6 };
 const NOW_MIN = new Date().getHours() * 60 + new Date().getMinutes();
 const PACK_TOTAL = 5;
 const GOOGLE_USER = { provider: 'google', name: '陳嘉欣', email: 'kayan.chan@gmail.com', phone: '' };
@@ -747,12 +750,13 @@ class Component extends DCLogic {
     const bp = s.buyPack, bpDur = bp ? DUR.find(o => o.id === bp.dur) : null;
     const bpTotal = bp ? (bp.n === 5 ? bpDur.pack5 : bpDur.pack10) : 0;
     const money = n => '$' + n.toLocaleString('en-US');
-    const pay = s.pay || (!bp && hasPack && credits > 0 ? 'pack' : saved ? 'saved' : 'card');
-    const usePack = !bp && hasPack && pay === 'pack' && credits > 0;
+    const packOk = hasPack && credits > 0 && s.dur === 60;
+    const pay = (s.pay === 'pack' && (bp || !packOk) ? null : s.pay) || (!bp && packOk ? 'pack' : saved ? 'saved' : 'card');
+    const usePack = !bp && packOk && pay === 'pack';
     const promoOn = !bp && !!s.promoApplied && !usePack && price > 0;
     const total = bp ? bpTotal : usePack ? 0 : price - (promoOn ? 50 : 0);
     const methods = [
-      ...(hasPack && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
+      ...(packOk && !bp ? [{ id: 'pack', label: '套票扣減', meta: '餘 ' + credits + ' 次' }] : []),
       ...(saved ? [{ id: 'saved', label: saved.brand + ' •••• ' + saved.last4, meta: '已儲存' }] : []),
       { id: 'card', label: saved ? '使用其他卡' : '信用卡', meta: 'Visa · Mastercard' },
       { id: 'apple', label: 'Apple Pay', meta: '' },
@@ -788,7 +792,7 @@ class Component extends DCLogic {
     });
     if (hasPack) purchases.push({ t: addDays(TODAY, -50), title: '5 次套票 · 60 分鐘 全身', ref: 'PK-0318', amount: '$' + DUR.find(x => x.id === 60).pack5.toLocaleString('en-US'), method: 'Visa •••• 4242' });
     s.ownedPacks.forEach(k => { const o = DUR.find(x => x.id === k.dur); purchases.push({ t: k.bought, title: k.n + ' 次套票 · ' + o.label + ' ' + o.area, ref: k.id, amount: '$' + k.total.toLocaleString('en-US'), method: k.method }); });
-    const ownedPackCards = s.ownedPacks.map(k => { const o = DUR.find(x => x.id === k.dur); return { title: o.label + ' · ' + o.area + ' · ' + k.n + ' 次套票', n: k.n, when: k.bought.getFullYear() + ' 年 ' + (k.bought.getMonth() + 1) + ' 月 ' + k.bought.getDate() + ' 日' }; });
+    const ownedPackCards = s.ownedPacks.map(k => { const o = DUR.find(x => x.id === k.dur); return { title: o.label + ' · ' + o.area + ' · ' + k.n + ' 次套票', n: k.n, when: ymd(k.bought), expiry: ymd(addMonths(k.bought, PACK_MONTHS[k.n])) }; });
     purchases.sort((a, b) => b.t - a.t);
     purchases.forEach(r => { r.when = r.t.getFullYear() + ' 年 ' + (r.t.getMonth() + 1) + ' 月 ' + r.t.getDate() + ' 日'; });
     const otpBoxes = Array.from({ length: 6 }, (_, i) => ({ ch: s.otp[i] || '', border: i === s.otp.length ? 'var(--taupe)' : s.otp[i] ? 'var(--clay)' : 'var(--linen)' }));
@@ -859,7 +863,7 @@ class Component extends DCLogic {
       packBuyKind: bp ? bp.n + ' 次套票' : '', packBuyEach: bp ? money(Math.round(bpTotal / bp.n)) : '',
       payBack: () => this.setState(bp ? { screen: s.payFrom || 'packs', buyPack: null } : { screen: 'details' }), payCta, rememberBg: s.rememberCard ? 'var(--taupe)' : 'transparent', toggleRemember: () => this.setState({ rememberCard: !s.rememberCard }),
       ref: s.doneRef, payLabel: s.donePay || payLabel,
-      hasPack, credits, packExpiry: '2027 年 6 月 9 日', upcoming, past, noUpcoming: upcoming.length === 0,
+      hasPack, credits, packExpiry: ymd(addMonths(addDays(TODAY, -50), PACK_MONTHS[5])), upcoming, past, noUpcoming: upcoming.length === 0,
       cancelOpen: !!cancelB, cancelTargetLabel: cancelB ? dLabel(cancelB.date) + ' ' + cancelB.time + ' 的預約' : '',
 
       goBook: () => this.setState({ screen: 'book' }),

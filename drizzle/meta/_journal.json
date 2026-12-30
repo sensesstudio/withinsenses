@@ -8,6 +8,13 @@
       "when": 1798432072385,
       "tag": "0000_dizzy_tomorrow_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798589860971,
+      "tag": "0001_panoramic_otto_octavius",
+      "breakpoints": true
     }
   ]
 }
