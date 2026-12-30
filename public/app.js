@@ -474,7 +474,7 @@ V.history = d => {
   if (LIVE) {
     const packs = (S.user && S.user.packs) || [];
     const purchases = [...packs.map(p => ({ t: new Date(p.purchasedAt), title: p.total + ' 次套票 · ' + p.minutes + ' 分鐘 ' + p.area, ref: p.ref, amount: p.price ? money(p.price) : '—', method: '' })),
-      ...S.live.past.concat(S.live.upcoming).filter(b => b.payment).map(b => ({ t: b.date, title: b.minutes + ' 分鐘 · ' + (DUR.find(o => o.id === b.minutes) || {}).area, ref: b.ref, amount: b.payment === 'pack' ? '套票扣減 1 次' : b.amount ? money(b.amount) : '—', method: b.payment === 'pack' ? '套票' : '' }))].sort((a, b) => b.t - a.t);
+      ...S.live.past.concat(S.live.upcoming).filter(b => b.payment).map(b => ({ t: b.date, title: b.minutes + ' 分鐘 · ' + (DUR.find(o => o.id === b.minutes) || {}).area, ref: b.ref, amount: b.payment === 'pack' ? '套票扣減 1 次' : b.amount ? money(b.amount) : '—', method: { pack: '套票', online: '網上付款', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款' }[b.payment] || '' }))].sort((a, b) => b.t - a.t);
     return `<div class="screen">${top(backBtn('goBookFresh'), '套票及紀錄', '<button class="lnk" data-a="signOut">登出</button>')}${tabs('history', d)}
       <div class="pad" style="padding-top:26px"><div class="label">我的套票</div>
         ${packs.map(p => packCard(p.minutes + ' 分鐘 · ' + p.area + ' · ' + p.total + ' 次套票', p.remaining, p.total, '已用 ' + (p.total - p.remaining) + ' 次 · 購買日期 ' + ymd(new Date(p.purchasedAt)) + (p.expiresAt ? ' · 有效期至 ' + ymd(new Date(p.expiresAt)) : ''))).join('')}
