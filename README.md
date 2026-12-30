@@ -11,7 +11,7 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 |---|---|---|
 | 1 | 設計稿及功能規格放入 repo | 完成 |
 | 2 | 資料庫及後台：服務價目、時段、預約、客戶、套票 | 進行中：資料庫結構、價目、時段及取消規則已完成；後台畫面未開始 |
-| 3 | 前台預約流程，接 Stripe 測試模式 | 未開始 |
+| 3 | 前台預約流程，接 Stripe 測試模式 | 進行中：後端付款流程已完成（保留時段、收款、確認預約、購買套票）；客人使用的網頁未開始 |
 | 4 | 登入、通知電郵、取消及改期規則 | 未開始 |
 | 5 | 測試通過後，轉 Stripe 正式模式及接上正式網域 | 未開始 |
 
@@ -21,7 +21,8 @@ Senses Studio 的 recovery massage 網上預約及後台（CRM）。
 docs/DEPLOY.md                            放上 Railway 的步驟
 src/db/schema.ts                          資料庫結構
 src/lib/                                  價目、時段、取消及改期規則
-src/app/api/                              資料接口：health、services、availability
+src/app/api/                              資料接口：health、services、availability、checkout、stripe webhook
+src/lib/checkout.ts                       保留時段、收款及確認預約的流程
 tests/                                    自動測試
 docs/SPEC.md                              功能規格（價目、規則、流程、待決定事項）
 design/booking/booking-flow.dc.html       客人預約流程 prototype（手機）
@@ -46,6 +47,12 @@ npm run db:seed
 npm run dev
 npm test
 ```
+
+## 已知限制
+
+- 未有登入。付款接口暫時以客人填寫的電郵或電話辨認客戶，所以在登入完成之前不要對外開放（保持 `BOOKING_OPEN=false`）。
+- 未有用套票支付預約、取消、改期及退款的接口。
+- Promo Code 未接入，因為折扣規則未定。
 
 ## 仍需要
 

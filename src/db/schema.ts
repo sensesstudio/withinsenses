@@ -12,12 +12,18 @@ import {
 
 // Money is stored as whole Hong Kong dollars. Times of day are minutes from midnight.
 
+// pending_payment holds the slot while the client pays; expired means the
+// hold ran out or the payment failed, so the slot is free again.
 export const bookingStatus = pgEnum("booking_status", [
   "confirmed",
   "completed",
   "cancelled",
   "no_show",
+  "pending_payment",
+  "expired",
 ]);
+
+export const paymentKind = pgEnum("payment_kind", ["booking", "pack"]);
 
 export const priceKind = pgEnum("price_kind", ["first", "single", "pack"]);
 
@@ -122,6 +128,8 @@ export const bookings = pgTable(
     termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    // Only set while status is pending_payment: when the unpaid hold on the slot ends.
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
   },
   (t) => [
     index("bookings_location_starts_idx").on(t.locationId, t.startsAt),
@@ -136,6 +144,10 @@ export const payments = pgTable(
     customerId: integer("customer_id").notNull().references(() => customers.id),
     bookingId: integer("booking_id").references(() => bookings.id),
     customerPackId: integer("customer_pack_id").references(() => customerPacks.id),
+    kind: paymentKind("kind").notNull().default("booking"),
+    // For a pack purchase: what was bought. The pack row is created once the payment succeeds.
+    packServiceId: integer("pack_service_id").references(() => services.id),
+    packSessions: integer("pack_sessions"),
     amount: integer("amount").notNull(),
     method: text("method").notNull(),
     status: paymentStatus("status").notNull().default("pending"),
