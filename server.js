@@ -112,6 +112,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/clients' || p === '/admin/clients/') return send(res, 200, adminPage('clients.html', user), undefined, NO_STORE);
     if (p === '/admin/therapists') return send(res, 200, adminPage('therapists.html', user), undefined, NO_STORE);
     if (p === '/admin/payments') return send(res, 200, adminPage('payments.html', user), undefined, NO_STORE);
+    if (p === '/admin/packs') return send(res, 200, adminPage('packs.html', user), undefined, NO_STORE);
+    if (p === '/admin/pricing') return send(res, 200, adminPage('pricing.html', user), undefined, NO_STORE);
     if (/^\/admin\/clients\/[\w-]+$/.test(p)) return send(res, 200, adminPage('client.html', user), undefined, NO_STORE);
     const f = inside(ADMIN_DIR, p.slice('/admin/'.length));
     if (f && /\.(css|js|png|svg)$/.test(f)) return serveFile(res, f, NO_STORE);

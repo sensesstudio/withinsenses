@@ -540,6 +540,65 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       }
       return json(res, 200, { purchases: out, paymentsOpen: stripe.isOpen(), testMode: stripe.isTestMode() });
     }
+    /* ---- 價目及服務、營業設定 ---- */
+    if (p === '/admin/api/settings' && req.method === 'GET') {
+      const svc = (await db.q('select * from services order by sort, minutes')).rows;
+      return json(res, 200, { services: svc.map(x => ({ id: x.id, minutes: x.minutes, area: x.area, first: x.price_first, single: x.price_single, pack5: x.price_pack5, pack10: x.price_pack10, active: x.active })), hours: await setting('hours'), policy: await setting('policy'), location: await setting('location') });
+    }
+    if (p === '/admin/api/settings' && req.method === 'PATCH') {
+      const b = await readJson(req);
+      if (b.hours) {
+        const h = { ...(await setting('hours')), ...b.hours };
+        if (!isTime(h.open) || !isTime(h.close) || tToM(h.close) <= tToM(h.open)) throw bad('bad_hours');
+        h.step = Number(h.step); h.advanceDays = Number(h.advanceDays);
+        if (![15, 30, 60].includes(h.step) || !(h.advanceDays >= 1 && h.advanceDays <= 90)) throw bad('bad_hours');
+        await db.q(`insert into settings (key, value) values ('hours', $1) on conflict (key) do update set value=$1`, [JSON.stringify(h)]);
+      }
+      if (b.policy) {
+        const pol = { ...(await setting('policy')), ...b.policy }; pol.cancelHours = Number(pol.cancelHours);
+        if (!(pol.cancelHours >= 0 && pol.cancelHours <= 168)) throw bad('bad_policy');
+        await db.q(`insert into settings (key, value) values ('policy', $1) on conflict (key) do update set value=$1`, [JSON.stringify(pol)]);
+      }
+      if (b.location) {
+        const loc = { ...(await setting('location')) }; for (const k of ['name', 'address', 'whatsapp']) if (b.location[k] != null) loc[k] = String(b.location[k]).trim().slice(0, 200);
+        await db.q(`insert into settings (key, value) values ('location', $1) on conflict (key) do update set value=$1`, [JSON.stringify(loc)]);
+      }
+      return json(res, 200, { hours: await setting('hours'), policy: await setting('policy'), location: await setting('location') });
+    }
+    if ((m = /^\/admin\/api\/services\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await readJson(req), cur = (await db.q('select * from services where id=$1', [m[1]])).rows[0]; if (!cur) throw new ApiError(404, 'not_found');
+      const num = (v, old) => v === undefined ? old : v === null || v === '' ? null : Number(v);
+      const next = { area: b.area != null ? String(b.area).trim().slice(0, 40) : cur.area, price_first: num(b.first, cur.price_first), price_single: num(b.single, cur.price_single), price_pack5: num(b.pack5, cur.price_pack5), price_pack10: num(b.pack10, cur.price_pack10), active: b.active != null ? !!b.active : cur.active };
+      for (const k of ['price_first', 'price_single', 'price_pack5', 'price_pack10']) if (next[k] != null && !(Number.isInteger(next[k]) && next[k] >= 0 && next[k] <= 100000)) throw bad('bad_price');
+      if (next.price_single == null) throw bad('bad_price');
+      // 規格：5 次套票折扣不可多於單次價 15%，10 次不可多於 25%
+      if (next.price_pack5 != null && next.price_pack5 < next.price_single * 5 * 0.85 - 0.5) throw new ApiError(400, 'pack5_discount', { max: Math.round(next.price_single * 5 * 0.15) });
+      if (next.price_pack10 != null && next.price_pack10 < next.price_single * 10 * 0.75 - 0.5) throw new ApiError(400, 'pack10_discount', { max: Math.round(next.price_single * 10 * 0.25) });
+      if (!next.active && cur.active && (await db.q('select 1 from services where active and id<>$1 limit 1', [cur.id])).rowCount === 0) throw bad('last_service');
+      await db.q('update services set area=$1, price_first=$2, price_single=$3, price_pack5=$4, price_pack10=$5, active=$6 where id=$7', [next.area, next.price_first, next.price_single, next.price_pack5, next.price_pack10, next.active, cur.id]);
+      return json(res, 200, { ok: true });
+    }
+    /* ---- 套票總覽 ---- */
+    if (p === '/admin/api/packs' && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim(), f = url.searchParams.get('filter') || 'active';
+      const rows = (await db.q(`select p.*, s.minutes, s.area, c.name as customer_name, c.phone as customer_phone,
+          (select max(b.starts_at) from bookings b where b.pack_id=p.id and b.status<>'cancelled') as last_used
+        from packs p join services s on s.id=p.service_id join customers c on c.id=p.customer_id
+        where ($1 = '' or c.name ilike '%'||$1||'%' or c.phone like '%'||$2||'%' or p.ref = $1)
+          and case $3 when 'active' then p.remaining > 0 and (p.expires_at is null or p.expires_at > now())
+                      when 'expiring' then p.remaining > 0 and p.expires_at is not null and p.expires_at > now() and p.expires_at < now() + interval '30 days'
+                      when 'expired' then p.remaining > 0 and p.expires_at is not null and p.expires_at <= now()
+                      when 'used' then p.remaining = 0 else true end
+        order by case $3 when 'expiring' then p.expires_at end asc, p.purchased_at desc limit 500`, [q, digits(q) || q, f])).rows;
+      const sums = (await db.q(`select count(*) filter (where remaining > 0 and (expires_at is null or expires_at > now()))::int as active, count(*) filter (where remaining > 0 and expires_at is not null and expires_at > now() and expires_at < now() + interval '30 days')::int as expiring, count(*) filter (where remaining > 0 and expires_at is not null and expires_at <= now())::int as expired, coalesce(sum(remaining) filter (where expires_at is null or expires_at > now()),0)::int as credits from packs`)).rows[0];
+      return json(res, 200, { packs: rows.map(x => ({ id: x.id, ref: x.ref, customerId: x.customer_id, customer: x.customer_name, phone: x.customer_phone, minutes: x.minutes, area: x.area, total: x.total, remaining: x.remaining, price: x.price, payment: x.payment, purchasedAt: x.purchased_at, expiresAt: x.expires_at, lastUsed: x.last_used, note: x.note })), sums });
+    }
+    if ((m = /^\/admin\/api\/packs\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await readJson(req);
+      if (b.expiresAt !== undefined) { if (b.expiresAt && !isDate(b.expiresAt)) throw bad('bad_date'); await db.q('update packs set expires_at=$1 where id=$2', [b.expiresAt ? at(addDays(b.expiresAt, 1), '00:00') : null, m[1]]); }
+      if (b.note !== undefined) await db.q('update packs set note=$1 where id=$2', [String(b.note).slice(0, 500), m[1]]);
+      return json(res, 200, { ok: true });
+    }
     if (p === '/admin/api/checkouts' && req.method === 'GET') {
       const q = String(url.searchParams.get('q') || '').trim();
       const rows = (await db.q(`${CHECKOUT_SQL} where ($1 = '' or c.name ilike '%'||$1||'%' or c.phone like '%'||$2||'%' or c.email ilike '%'||$1||'%' or co.stripe_session_id = $1 or co.stripe_payment_intent = $1) order by co.id desc limit 200`, [q, digits(q) || q])).rows;

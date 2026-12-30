@@ -35,7 +35,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
   return j;
 }
-const ERR = { no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const ERR = { pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
 const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
 let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
 const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
@@ -356,5 +356,61 @@ function payments() {
   $('recon').onclick = () => { $('recon').disabled = true; api('/admin/api/checkouts/reconcile', { method: 'POST' }).then(r => { toast('已核對 ' + r.checked + ' 筆'); draw(); }).catch(fail).finally(() => $('recon').disabled = false); };
   setRange('month'); draw().catch(fail);
 }
-return { calendar, clients, client, therapists, payments };
+/* ---------- 套票總覽 ---------- */
+function packs() {
+  const rows = $('rows'), q = $('q'), tiles = $('tiles'); let t, filter = 'active';
+  const dmy = s => s ? ymd(s) : '—';
+  const draw = async () => {
+    const r = await api('/admin/api/packs?filter=' + filter + '&q=' + encodeURIComponent(q.value.trim()));
+    tiles.innerHTML = [['有效套票', r.sums.active + ' 張'], ['30 日內到期', r.sums.expiring + ' 張'], ['已過期（仍有餘額）', r.sums.expired + ' 張'], ['未用次數合計', r.sums.credits + ' 次']].map(([k, v]) => `<div class="tile"><div>${k}</div><div>${v}</div></div>`).join('');
+    const now = Date.now();
+    rows.innerHTML = r.packs.map(p => { const exp = p.expiresAt ? new Date(p.expiresAt) : null, soon = exp && exp > now && exp - now < 30 * 864e5, gone = exp && exp <= now; return `<tr>
+      <th scope="row"><a href="/admin/clients/${p.customerId}">${esc(p.customer)}</a><div class="muted" style="font-size:11px">${esc(p.phone)}</div></th>
+      <td>${p.minutes} 分鐘 · ${p.area} · ${p.total} 次<div class="muted" style="font-size:11px">${p.ref}</div></td>
+      <td class="${p.remaining ? 'ok' : 'muted'}" style="font-weight:400">${p.remaining} / ${p.total}</td>
+      <td>${md(key(new Date(p.purchasedAt)))}</td>
+      <td class="${gone ? 'warn' : soon ? 'warn' : ''}">${exp ? md(key(new Date(exp - 1))) : '<span class="muted">未設</span>'}${gone ? '<div style="font-size:11px">已過期</div>' : soon ? '<div style="font-size:11px">即將到期</div>' : ''}</td>
+      <td>${p.lastUsed ? md(key(new Date(p.lastUsed))) : '<span class="muted">—</span>'}</td>
+      <td>${pmChip(p.payment)}</td><td class="muted" style="font-size:12px;max-width:180px">${esc(p.note || '')}</td>
+      <td style="white-space:nowrap"><button class="btn ghost sm exp" data-id="${p.id}" data-v="${exp ? key(new Date(exp - 1)) : ''}">改有效期</button><button class="btn ghost sm nt" data-id="${p.id}" data-v="${esc(p.note || '')}">備註</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">沒有符合的套票。</td></tr>';
+    rows.querySelectorAll('.exp').forEach(b => b.onclick = () => { const v = prompt('有效期至（YYYY-MM-DD，留空＝無限期）', b.dataset.v); if (v === null) return; api('/admin/api/packs/' + b.dataset.id, { method: 'PATCH', body: { expiresAt: v.trim() } }).then(() => { toast('已更新'); draw(); }).catch(fail); });
+    rows.querySelectorAll('.nt').forEach(b => b.onclick = () => { const v = prompt('備註', b.dataset.v); if (v === null) return; api('/admin/api/packs/' + b.dataset.id, { method: 'PATCH', body: { note: v } }).then(() => { toast('已更新'); draw(); }).catch(fail); });
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); };
+  $('filter').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; $('filter').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw().catch(fail); });
+  draw().catch(fail);
+}
+
+/* ---------- 價目及服務、營業設定 ---------- */
+function pricing() {
+  const times = (() => { const a = []; for (let m = 6 * 60; m <= 24 * 60; m += 30) a.push(mToT(m)); return a; })();
+  const num = v => v === '' ? null : Number(v);
+  const draw = async () => {
+    const r = await api('/admin/api/settings');
+    $('svc-rows').innerHTML = r.services.map(s => `<tr data-id="${s.id}" style="${s.active ? '' : 'opacity:.55'}">
+      <th scope="row" style="white-space:nowrap">${s.minutes} 分鐘</th>
+      <td><input class="f-area" value="${esc(s.area)}" style="width:90px"></td>
+      <td><input class="f-first" type="number" min="0" step="1" value="${s.first ?? ''}" placeholder="無" style="width:90px"></td>
+      <td><input class="f-single" type="number" min="0" step="1" value="${s.single}" style="width:90px"></td>
+      <td><input class="f-pack5" type="number" min="0" step="1" value="${s.pack5 ?? ''}" style="width:100px"><div class="muted f-hint5" style="font-size:11px"></div></td>
+      <td><input class="f-pack10" type="number" min="0" step="1" value="${s.pack10 ?? ''}" style="width:100px"><div class="muted f-hint10" style="font-size:11px"></div></td>
+      <td>${s.active ? '<span class="badge">上架</span>' : '<span class="badge outline">已下架</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn sec sm save">儲存</button><button class="btn ghost sm toggle">${s.active ? '下架' : '上架'}</button></td></tr>`).join('');
+    $('svc-rows').querySelectorAll('tr').forEach(tr => {
+      const id = tr.dataset.id, g = c => tr.querySelector('.' + c);
+      const hint = () => { const single = Number(g('f-single').value) || 0; const p5 = num(g('f-pack5').value), p10 = num(g('f-pack10').value);
+        g('f-hint5').textContent = p5 != null && single ? `每次 $${Math.round(p5 / 5)} · 折 ${Math.round((1 - p5 / (single * 5)) * 100)}%（上限 15%）` : ''; g('f-hint10').textContent = p10 != null && single ? `每次 $${Math.round(p10 / 10)} · 折 ${Math.round((1 - p10 / (single * 10)) * 100)}%（上限 25%）` : ''; };
+      tr.querySelectorAll('input').forEach(i => i.oninput = hint); hint();
+      tr.querySelector('.save').onclick = () => api('/admin/api/services/' + id, { method: 'PATCH', body: { area: g('f-area').value, first: num(g('f-first').value), single: num(g('f-single').value), pack5: num(g('f-pack5').value), pack10: num(g('f-pack10').value) } }).then(() => { toast('已儲存'); META = null; draw(); }).catch(fail);
+      tr.querySelector('.toggle').onclick = () => { const on = tr.style.opacity === ''; if (on && !confirm('下架後客人不能再預約此療程，已有預約及套票不受影響。繼續？')) return; api('/admin/api/services/' + id, { method: 'PATCH', body: { active: !on } }).then(() => { META = null; draw(); }).catch(fail); };
+    });
+    $('h-open').innerHTML = times.map(t => `<option ${t === r.hours.open ? 'selected' : ''}>${t}</option>`).join(''); $('h-close').innerHTML = times.map(t => `<option ${t === r.hours.close ? 'selected' : ''}>${t}</option>`).join('');
+    $('h-step').value = String(r.hours.step); $('h-adv').value = r.hours.advanceDays; $('p-cancel').value = r.policy.cancelHours;
+    $('l-name').value = r.location.name || ''; $('l-addr').value = r.location.address || ''; $('l-wa').value = r.location.whatsapp || '';
+  };
+  $('h-save').onclick = () => api('/admin/api/settings', { method: 'PATCH', body: { hours: { open: $('h-open').value, close: $('h-close').value, step: Number($('h-step').value), advanceDays: Number($('h-adv').value) }, policy: { cancelHours: Number($('p-cancel').value) } } }).then(() => { toast('已儲存，即時生效'); META = null; }).catch(fail);
+  $('l-save').onclick = () => api('/admin/api/settings', { method: 'PATCH', body: { location: { name: $('l-name').value, address: $('l-addr').value, whatsapp: $('l-wa').value } } }).then(() => toast('已儲存')).catch(fail);
+  draw().catch(fail);
+}
+return { calendar, clients, client, therapists, payments, packs, pricing };
 })();

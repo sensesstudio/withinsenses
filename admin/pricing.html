@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>價目及服務 · Within Senses 後台</title>
+<link rel="icon" href="/submark.png">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@300;400;500&family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="主選單">
+  <img src="/logo.png" alt="Senses Studio">
+  <div class="menu">
+    <a href="/admin" >預約日曆</a>
+    <a href="/admin/clients" >客戶</a>
+    <a href="/admin/therapists" >治療師及更表</a>
+    <a href="/admin/payments" >付款紀錄</a>
+    <a href="/admin/packs" >套票</a>
+    <a href="/admin/pricing" aria-current="page">價目及服務</a>
+    <span>通知</span><span>報表</span><span>員工及權限</span>
+  </div>
+  <div class="foot"><b>分店</b><em>尖沙咀 · One Humphrey's</em><b style="margin-top:14px">已登入</b><em>{{user}} · <a href="/admin/logout">登出</a></em></div>
+</nav>
+<main>
+  <div class="head"><div><div class="eyebrow">Within Senses - Recovery Massage</div><h1 class="pg">價目及服務</h1></div></div>
+  <p class="note" style="font-size:13px;margin-top:14px">改動即時生效：客人預約頁的價錢、可選時段和取消政策全部由這裡讀取。已出售的套票及已確認的預約不受影響。</p>
+  <section class="panel" style="margin-top:20px"><h2>療程及價目</h2>
+    <p class="note" style="font-size:12px;margin:4px 0 14px">規格：5 次套票折扣不可多於單次價的 15%，10 次不可多於 25%。首次體驗價留空即沒有體驗價。</p>
+    <div style="overflow-x:auto"><table class="t" id="svc"><thead><tr><th scope="col">療程</th><th scope="col">部位</th><th scope="col">首次體驗價</th><th scope="col">單次</th><th scope="col">5 次套票</th><th scope="col">10 次套票</th><th scope="col">狀態</th><th scope="col"></th></tr></thead><tbody id="svc-rows"></tbody></table></div></section>
+  <div class="grid2" style="margin-top:24px">
+    <section class="panel" style="flex:1 1 360px"><h2>營業時間及預約</h2>
+      <div class="kvs" style="margin-top:14px">
+        <div class="field"><label for="h-open">開門</label><select id="h-open"></select></div><div class="field"><label for="h-close">關門</label><select id="h-close"></select></div>
+        <div class="field"><label for="h-step">時段間隔</label><select id="h-step"><option value="15">15 分鐘</option><option value="30">30 分鐘</option><option value="60">60 分鐘</option></select></div>
+        <div class="field"><label for="h-adv">可預約未來日數</label><input id="h-adv" type="number" min="1" max="90"></div>
+        <div class="field"><label for="p-cancel">免費改期／取消限期（預約前小時數）</label><input id="p-cancel" type="number" min="0" max="168"></div></div>
+      <p class="note" style="font-size:12px">治療師的當值時間在「治療師及更表」另外設定；新增治療師時預設跟這裡的開門關門時間。</p>
+      <button class="btn sm" id="h-save" style="margin-top:12px">儲存</button></section>
+    <section class="panel" style="flex:1 1 360px"><h2>分店資料</h2>
+      <div class="kvs" style="margin-top:14px">
+        <div class="field"><label for="l-name">分店名稱</label><input id="l-name"></div>
+        <div class="field"><label for="l-addr">地址（電郵及確認頁顯示）</label><input id="l-addr"></div>
+        <div class="field"><label for="l-wa">WhatsApp 號碼</label><input id="l-wa"></div></div>
+      <button class="btn sm" id="l-save" style="margin-top:12px">儲存</button></section>
+  </div>
+</main>
+</div>
+<script src="/admin/admin.js"></script>
+<script>WS.pricing();</script>
+</body></html>
