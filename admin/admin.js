@@ -310,5 +310,27 @@ function therapists() {
   $('add').onsubmit = ev => { ev.preventDefault(); api('/admin/api/therapists', { method: 'POST', body: { name: $('add-name').value } }).then(() => { $('add-name').value = ''; META = null; draw(); }).catch(fail); };
   draw().catch(fail);
 }
-return { calendar, clients, client, therapists };
+/* ---------- 付款紀錄（Stripe checkout） ---------- */
+function payments() {
+  const rows = $('rows'), q = $('q'), st = $('status'); let t;
+  const CS = { pending: ['付款中', 'warn'], paid: ['已付款', 'ok'], expired: ['已過期', 'muted'], failed: ['失敗', 'muted'], refunded: ['已退款', 'warn'] };
+  const when = s => { const d = new Date(s); return md(key(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const draw = async () => {
+    const r = await api('/admin/api/checkouts?q=' + encodeURIComponent(q.value.trim()));
+    st.textContent = r.paymentsOpen ? (r.testMode ? 'Stripe 測試模式：付款不會真正扣數。' : 'Stripe 正式模式。') + ' 系統每 5 分鐘自動向 Stripe 核對未完成的付款；客人已付款但預約未出現，按該行「核對」即可補回。' : '網上付款未開通（要設定 STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET、BOOKING_OPEN）。';
+    rows.innerHTML = r.checkouts.map(c => { const [lbl, cls] = CS[c.status] || [c.status, '']; return `<tr>
+      <th scope="row" style="white-space:nowrap">${when(c.createdAt)}</th>
+      <td><a href="/admin/clients/${c.customerId}">${esc(c.customer || '—')}</a><div class="muted" style="font-size:11px">${esc(c.phone || '')}</div></td>
+      <td>${c.kind === 'pack' ? c.minutes + ' 分鐘 · ' + c.packTotal + ' 次套票' : c.minutes + ' 分鐘 · ' + mdw(c.date) + ' ' + c.time}${c.priceKind === 'first' ? '<div class="muted" style="font-size:11px">首次體驗價</div>' : ''}</td>
+      <td style="font-weight:400">${money(c.amount)}</td><td class="${cls}">${lbl}</td>
+      <td>${c.bookingRef || c.packRef || (c.status === 'refunded' ? '時段已被佔，已退款' : '<span class="muted">—</span>')}</td>
+      <td class="muted" style="font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.stripeSession || '')}">${esc(c.paymentIntent || c.stripeSession || '')}</td>
+      <td>${['pending', 'expired', 'failed'].includes(c.status) && c.stripeSession ? `<button class="btn ghost sm rc" data-id="${c.id}">核對</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">沒有紀錄。</td></tr>';
+    rows.querySelectorAll('.rc').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/checkouts/' + b.dataset.id + '/reconcile', { method: 'POST' }).then(r => { toast('Stripe 回覆：' + (CS[r.status] || [r.status])[0]); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); };
+  $('recon').onclick = () => { $('recon').disabled = true; api('/admin/api/checkouts/reconcile', { method: 'POST' }).then(r => { toast('已核對 ' + r.checked + ' 筆'); draw(); }).catch(fail).finally(() => $('recon').disabled = false); };
+  draw().catch(fail);
+}
+return { calendar, clients, client, therapists, payments };
 })();

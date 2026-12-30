@@ -78,6 +78,7 @@ function adminPage(file, user) {
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin });
+const { reconcilePending } = require('./api');
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -110,6 +111,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin' || p === '/admin/') return send(res, 200, adminPage('calendar.html', user), undefined, NO_STORE);
     if (p === '/admin/clients' || p === '/admin/clients/') return send(res, 200, adminPage('clients.html', user), undefined, NO_STORE);
     if (p === '/admin/therapists') return send(res, 200, adminPage('therapists.html', user), undefined, NO_STORE);
+    if (p === '/admin/payments') return send(res, 200, adminPage('payments.html', user), undefined, NO_STORE);
     if (/^\/admin\/clients\/[\w-]+$/.test(p)) return send(res, 200, adminPage('client.html', user), undefined, NO_STORE);
     const f = inside(ADMIN_DIR, p.slice('/admin/'.length));
     if (f && /\.(css|js|png|svg)$/.test(f)) return serveFile(res, f, NO_STORE);
@@ -161,5 +163,12 @@ const server = http.createServer(async (req, res) => {
   serveFile(res, file, /\.png$/.test(file) ? { 'Cache-Control': 'public, max-age=3600' } : { 'Cache-Control': 'no-cache' });
 });
 
-db.migrate().then(ok => console.log(ok ? 'database ready' : 'running without database: ' + db.lastError()));
+db.migrate().then(ok => {
+  console.log(ok ? 'database ready' : 'running without database: ' + db.lastError());
+  if (ok) {
+    // 每 5 分鐘主動向 Stripe 核對未完成的付款，webhook 漏了也會補回
+    const tick = () => reconcilePending().then(n => { if (n) console.log('reconciled', n, 'checkout(s)'); }).catch(e => console.warn('reconcile job failed', e.message));
+    setTimeout(tick, 15e3); setInterval(tick, 5 * 60e3).unref();
+  }
+});
 server.listen(PORT, '0.0.0.0', () => console.log(`withinsenses listening on ${PORT}; admin users: ${staffUsers().length}`));

@@ -225,6 +225,32 @@ async function fulfilCheckout(sessionId, paymentIntent) {
 }
 const releaseCheckout = (sessionId, status) => db.q(`update checkouts set status=$2 where stripe_session_id=$1 and status='pending'`, [sessionId, status]);
 
+/**
+ * 主動向 Stripe 核對一筆 checkout（不依賴 webhook）。Stripe 說已付款就建立預約／套票，
+ * 說已過期就放回時段。回傳最新狀態；Stripe 連不上就回傳現狀。
+ */
+async function reconcileCheckout(co) {
+  if (!co.stripe_session_id || !['pending', 'expired', 'failed'].includes(co.status)) return co.status;
+  let s;
+  try { s = await stripe.retrieveCheckoutSession(co.stripe_session_id); }
+  catch (e) { console.warn('reconcile: stripe unreachable', co.id, e.message); return co.status; }
+  if (s.payment_status === 'paid') {
+    const r = await fulfilCheckout(s.id, typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || null);
+    console.log('reconcile: checkout', co.id, r);
+  } else if (s.status === 'expired' && co.status === 'pending') await releaseCheckout(s.id, 'expired');
+  return (await db.q('select status from checkouts where id=$1', [co.id])).rows[0].status;
+}
+/** 核對某客人（或全部）最近 14 日未完成的 checkout。*/
+async function reconcilePending(customerId = null) {
+  if (!stripe.isOpen()) return 0;
+  const rows = (await db.q(`select * from checkouts where stripe_session_id is not null and status in ('pending','expired','failed') and created_at > now() - interval '14 days' and ($1::bigint is null or customer_id=$1) order by id`, [customerId])).rows;
+  for (const co of rows) await reconcileCheckout(co);
+  return rows.length;
+}
+const checkoutRowOut = c => ({ id: c.id, kind: c.kind, status: c.status, amount: c.amount, priceKind: c.price_kind, minutes: c.minutes, packTotal: c.pack_total, date: c.starts_at ? hkDate(c.starts_at) : null, time: c.starts_at ? hkTime(c.starts_at) : null,
+  customerId: c.customer_id, customer: c.customer_name, phone: c.customer_phone, email: c.customer_email, bookingRef: c.booking_ref || null, packRef: c.pack_ref || null, stripeSession: c.stripe_session_id, paymentIntent: c.stripe_payment_intent, createdAt: c.created_at, paidAt: c.paid_at });
+const CHECKOUT_SQL = `select co.*, s.minutes, c.name as customer_name, c.phone as customer_phone, c.email as customer_email, b.ref as booking_ref, p.ref as pack_ref from checkouts co join services s on s.id=co.service_id join customers c on c.id=co.customer_id left join bookings b on b.id=co.booking_id left join packs p on p.id=co.pack_id`;
+
 /** 處理 Stripe webhook。回傳 HTTP 狀態碼。*/
 async function handleStripeEvent(event) {
   const s = event && event.data && event.data.object;
@@ -329,7 +355,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       return json(res, 200, await availability(date, { ignoreBookingId: ignore && /^\d+$/.test(ignore) ? ignore : null }));
     }
     if (p === '/api/bookings' && req.method === 'GET') {
-      const c = await me();
+      const c = await me(); await reconcilePending(c.id).catch(e => console.warn('reconcile failed', e.message));
       const rows = (await db.q(`${BOOKING_SQL} where b.customer_id=$1 and b.status <> 'cancelled' order by b.starts_at`, [c.id])).rows.map(bookingOut);
       const now = new Date();
       return json(res, 200, { upcoming: rows.filter(b => at(b.date, b.end) > now && b.status === 'confirmed'), past: rows.filter(b => !(at(b.date, b.end) > now && b.status === 'confirmed')).reverse() });
@@ -352,6 +378,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const c = await me();
       const find = async () => (await db.q(`select co.*, b.ref as booking_ref, p.ref as pack_ref from checkouts co left join bookings b on b.id=co.booking_id left join packs p on p.id=co.pack_id where co.id=$1 and co.customer_id=$2`, [m[1], c.id])).rows[0];
       let co = await find(); if (!co) throw new ApiError(404, 'not_found');
+      if (!m[2] && ['pending', 'expired', 'failed'].includes(co.status)) { await reconcileCheckout(co).catch(e => console.warn('reconcile failed', e.message)); co = await find(); }
       if (m[2] && req.method === 'POST' && co.status === 'pending') {
         // 客人在付款頁按返回：放回時段，並令 Stripe 付款頁失效
         await db.q(`update checkouts set status='expired' where id=$1 and status='pending'`, [co.id]);
@@ -379,6 +406,20 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') || 7)));
       const rows = (await db.q(`${BOOKING_SQL} where b.starts_at >= $1 and b.starts_at < $2 and b.status <> 'cancelled' order by b.starts_at`, [at(from, '00:00'), at(addDays(from, days), '00:00')])).rows.map(bookingOut);
       return json(res, 200, { from, days, bookings: rows, today: hkDate(new Date()) });
+    }
+    if (p === '/admin/api/checkouts' && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim();
+      const rows = (await db.q(`${CHECKOUT_SQL} where ($1 = '' or c.name ilike '%'||$1||'%' or c.phone like '%'||$2||'%' or c.email ilike '%'||$1||'%' or co.stripe_session_id = $1 or co.stripe_payment_intent = $1) order by co.id desc limit 200`, [q, digits(q) || q])).rows;
+      return json(res, 200, { checkouts: rows.map(checkoutRowOut), paymentsOpen: stripe.isOpen(), testMode: stripe.isTestMode() });
+    }
+    if ((m = /^\/admin\/api\/checkouts\/(\d+)\/reconcile$/.exec(p)) && req.method === 'POST') {
+      const co = (await db.q('select * from checkouts where id=$1', [m[1]])).rows[0]; if (!co) throw new ApiError(404, 'not_found');
+      const status = await reconcileCheckout(co);
+      const row = (await db.q(`${CHECKOUT_SQL} where co.id=$1`, [m[1]])).rows[0];
+      return json(res, 200, { status, checkout: checkoutRowOut(row) });
+    }
+    if (p === '/admin/api/checkouts/reconcile' && req.method === 'POST') {
+      return json(res, 200, { checked: await reconcilePending() });
     }
     if (p === '/admin/api/therapists/available') {
       const date = url.searchParams.get('date'), time = url.searchParams.get('time'), minutes = Number(url.searchParams.get('minutes') || 30);
@@ -521,4 +562,4 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
   };
 }
 
-module.exports = { createApi, upsertGoogleCustomer, hkDate, hkTime };
+module.exports = { createApi, upsertGoogleCustomer, reconcilePending, hkDate, hkTime };

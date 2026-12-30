@@ -120,6 +120,8 @@ Stripe 後台 → Developers → Webhooks → Add endpoint：
 
 用測試密鑰時，頁頂會顯示「測試模式 · 付款不會真正扣數」。測試卡號 `4242 4242 4242 4242`，到期日填任何未來日期。
 
+系統不只靠 webhook：客人付款後返回網站、打開「我的預約」，以及伺服器每 5 分鐘的背景工作，都會主動向 Stripe 核對未完成的付款，已付款就補回預約或套票。後台「付款紀錄」頁（`/admin/payments`）列出所有網上付款及狀態，可逐筆按「核對」。
+
 未做：Promo Code（正式模式下已隱藏）、客人自行取消後的退款（要在 Stripe 後台手動退）、確認電郵。
 
 測試：`DATABASE_URL=postgres://...本機測試資料庫 node test/checkout.e2e.js`（會清空該資料庫）。

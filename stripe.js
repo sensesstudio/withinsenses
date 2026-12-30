@@ -46,6 +46,8 @@ function createCheckoutSession({ amountHkd, name, email, reference, successUrl, 
   });
 }
 const expireCheckoutSession = id => call('POST', `/v1/checkout/sessions/${encodeURIComponent(id)}/expire`);
+/** 讀取付款頁狀態：{ status: open|complete|expired, payment_status: paid|unpaid|no_payment_required, payment_intent } */
+const retrieveCheckoutSession = id => call('GET', `/v1/checkout/sessions/${encodeURIComponent(id)}`);
 const refund = paymentIntent => call('POST', '/v1/refunds', { payment_intent: paymentIntent });
 
 /**
@@ -66,4 +68,4 @@ function verifyWebhook(rawBody, header, { secret = webhookSecret(), toleranceSec
   try { return JSON.parse(rawBody); } catch { return null; }
 }
 
-module.exports = { isOpen, isTestMode, createCheckoutSession, expireCheckoutSession, refund, verifyWebhook, form };
+module.exports = { isOpen, isTestMode, createCheckoutSession, expireCheckoutSession, retrieveCheckoutSession, refund, verifyWebhook, form };
