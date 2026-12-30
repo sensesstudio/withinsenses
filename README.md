@@ -107,7 +107,7 @@ Railway 重新部署後，`https://withinsenses.com/health` 會顯示 `"googleCo
 
 | 變數 | 內容 |
 |---|---|
-| `STRIPE_SECRET_KEY` | Stripe Secret key。測試階段用 `sk_test_` 開頭的 |
+| `STRIPE_SECRET_KEY` | Stripe Secret key（`sk_`），或 Restricted key（`rk_`，需要 Checkout Sessions 及 Refunds 的 Write 權限）。測試用 `_test_`，正式用 `_live_` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook 的 Signing secret，`whsec_` 開頭 |
 | `BOOKING_OPEN` | `true` 才開放網上付款 |
 

@@ -8,7 +8,7 @@ const webhookSecret = () => process.env.STRIPE_WEBHOOK_SECRET || '';
 /** 三樣齊備才開放網上付款：開關、Secret key、webhook secret（沒有 webhook 就無法確認預約）。*/
 const isOpen = () => process.env.BOOKING_OPEN === 'true' && !!key() && !!webhookSecret();
 /** 是否使用測試密鑰。*/
-const isTestMode = () => key().startsWith('sk_test_');
+const isTestMode = () => /^(sk|rk)_test_/.test(key());
 
 /** { a: { b: 1 }, c: [ { d: 2 } ] } → a[b]=1&c[0][d]=2 */
 function form(obj, prefix = '', out = new URLSearchParams()) {

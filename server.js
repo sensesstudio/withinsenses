@@ -83,7 +83,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
-  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady(), dbConfigured: db.isReady(), dbError: db.lastError() || undefined, payments: { open: process.env.BOOKING_OPEN === 'true' && !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET, bookingOpen: process.env.BOOKING_OPEN === 'true', secretKey: !process.env.STRIPE_SECRET_KEY ? 'missing' : process.env.STRIPE_SECRET_KEY.startsWith('sk_live_') ? 'live' : process.env.STRIPE_SECRET_KEY.startsWith('sk_test_') ? 'test' : 'unrecognised', webhookSecret: !!process.env.STRIPE_WEBHOOK_SECRET } }), 'application/json');
+  if (p === '/health') return send(res, 200, JSON.stringify({ ok: true, adminConfigured: staffUsers().length > 0, googleConfigured: googleReady(), dbConfigured: db.isReady(), dbError: db.lastError() || undefined, payments: { open: process.env.BOOKING_OPEN === 'true' && !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET, bookingOpen: process.env.BOOKING_OPEN === 'true', secretKey: !process.env.STRIPE_SECRET_KEY ? 'missing' : /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY) ? 'live' : /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY) ? 'test' : 'unrecognised', webhookSecret: !!process.env.STRIPE_WEBHOOK_SECRET } }), 'application/json');
 
   if (p.startsWith('/admin/api/') && await api(req, res, url)) return;
 
