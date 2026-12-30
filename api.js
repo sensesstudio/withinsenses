@@ -1,6 +1,7 @@
 // 客人 API（/api/*）及後台 API（/admin/api/*）。所有時間按香港時區計算。
 const db = require('./db');
 const stripe = require('./stripe');
+const mail = require('./mail');
 
 const HK = '+08:00';
 const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -221,6 +222,12 @@ async function fulfilCheckout(sessionId, paymentIntent) {
     try { await stripe.refund(outcome.paymentIntent); }
     catch (e) { console.error('REFUND FAILED — refund manually in Stripe:', outcome.paymentIntent, e.message); }
   }
+  if (outcome.result === 'booking_confirmed' || outcome.result === 'pack_created') {
+    const co = (await db.q('select * from checkouts where stripe_session_id=$1', [sessionId])).rows[0];
+    const customer = await customerById(co.customer_id);
+    if (outcome.result === 'booking_confirmed') notify('confirmed', { customer, booking: await getBooking(co.booking_id), checkout: co });
+    else { const pack = (await db.q('select p.*, s.minutes, s.area from packs p join services s on s.id=p.service_id where p.id=$1', [co.pack_id])).rows[0]; notify('receipt_pack', { customer, pack, checkout: co }); }
+  }
   return outcome.result;
 }
 const releaseCheckout = (sessionId, status) => db.q(`update checkouts set status=$2 where stripe_session_id=$1 and status='pending'`, [sessionId, status]);
@@ -262,6 +269,77 @@ async function handleStripeEvent(event) {
   return 200;
 }
 
+/* ===================== 電郵通知 ===================== */
+let PUBLIC_ORIGIN = process.env.PUBLIC_URL || 'https://withinsenses.com';
+const setPublicOrigin = o => { if (o) PUBLIC_ORIGIN = o; };
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const mdw = d => { const [y, m, dd] = d.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, dd, 12)); return `${m}月${dd}日（${WD[dt.getUTCDay()]}）`; };
+const ymdHK = d => { const [y, m, dd] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${dd} 日`; };
+const money = n => '$' + Number(n || 0).toLocaleString('en-US');
+const PAY_LABEL = { online: '網上付款（Stripe）', pack: '套票扣減 1 次', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '到店付款' };
+const paidLabel = b => b.payment === 'pack' ? '套票扣減 1 次' : b.payment === 'unpaid' ? '到店付款 · ' + money(b.amount) : money(b.amount) + (PAY_LABEL[b.payment] ? ' · ' + PAY_LABEL[b.payment] : '');
+const gcal = (b, title) => { const f = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, ''); return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${f(b.starts_at)}/${f(b.ends_at)}&location=${encodeURIComponent("Senses Studio, 18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui")}`; };
+
+/** 組成並寄出一封通知；先記錄在 emails 表，寄出後更新狀態。永不拋錯（通知失敗不應令預約失敗）。*/
+async function notify(kind, { customer, booking = null, checkout = null, pack = null, extra = {} }) {
+  try {
+    if (!customer || !emailOk(customer.email)) return null;
+    const [location, policy] = await Promise.all([setting('location'), setting('policy')]);
+    const common = { origin: PUBLIC_ORIGIN, logoUrl: PUBLIC_ORIGIN + '/logo.png', location };
+    const name = mail.esc(customer.name || '');
+    const svc = booking ? `${booking.minutes} 分鐘 · ${booking.area}` : '';
+    const addr = location ? mail.esc(location.address) + (/Tsim Sha Tsui/.test(location.address) ? ' (TST MTR Exit A2)' : '') : '';
+    let subject, html;
+    if (kind === 'confirmed') {
+      const d = hkDate(booking.starts_at), t = hkTime(booking.starts_at), e = hkTime(booking.ends_at);
+      subject = `預約已確認 · ${mdw(d)} ${t}`;
+      html = mail.layout({ ...common, glyph: 'check', title: '預約已確認', intro: `多謝你，${name}。以下是你的預約詳情。`,
+        rows: [['預約編號', booking.ref], ['療程', svc], ['日期', mdw(d)], ['時間', `${t} – ${e}`], ['地點', addr], ['已付', mail.esc(paidLabel(booking))]],
+        note: `我們會在預約前一天經 WhatsApp 提醒你。預約時間 ${policy.cancelHours} 小時前可免費改期或取消。`,
+        buttons: [['加入日曆', gcal(booking, 'Within Senses - Recovery Massage ' + svc), true], ['查看我的預約', PUBLIC_ORIGIN + '/?mine=1', false]] });
+    } else if (kind === 'rescheduled') {
+      const d = hkDate(booking.starts_at), t = hkTime(booking.starts_at), e = hkTime(booking.ends_at);
+      subject = `預約已改期 · 新時間 ${mdw(d)} ${t}`;
+      html = mail.layout({ ...common, glyph: 'calendar', title: '預約已改期', intro: `${name}，你的預約已改到新時間，毋須另外付款。`,
+        rows: [['預約編號', booking.ref], ['療程', svc], ['新日期', mdw(d)], ['新時間', `${t} – ${e}`], ['原定', mail.esc(extra.from || '')], ['地點', addr]],
+        note: `我們會在新預約前一天經 WhatsApp 提醒你。預約時間 ${policy.cancelHours} 小時前可再次免費改期或取消。`,
+        buttons: [['加入日曆', gcal(booking, 'Within Senses - Recovery Massage ' + svc), true], ['查看我的預約', PUBLIC_ORIGIN + '/?mine=1', false]] });
+    } else if (kind === 'cancelled') {
+      const d = hkDate(booking.starts_at), t = hkTime(booking.starts_at), e = hkTime(booking.ends_at);
+      subject = `預約已取消 · ${booking.ref}`;
+      const refundRow = extra.refund === 'done' ? ['退款', mail.esc(money(booking.amount) + ' · 退回原付款方式')] : extra.refund === 'pack' ? ['套票', '已退回 1 次'] : extra.refund === 'manual' ? ['退款', '我們會儘快安排'] : null;
+      html = mail.layout({ ...common, glyph: 'x', title: '預約已取消', intro: extra.byStaff ? `${name}，你的預約已取消。如有疑問請聯絡我們。` : `${name}，你的預約已按你的要求取消。`,
+        rows: [['預約編號', booking.ref], ['療程', svc], ['原定日期', mdw(d)], ['原定時間', `${t} – ${e}`], ...(refundRow ? [refundRow] : [])],
+        note: extra.refund === 'done' ? '款項會全數退回原付款方式，一般 5 至 10 個工作天內到帳，視乎發卡銀行。' : extra.refund === 'manual' ? '退款會由我們人手處理，如有疑問請 WhatsApp 聯絡我們。' : '',
+        buttons: [['重新預約', PUBLIC_ORIGIN + '/', true]] });
+    } else if (kind === 'receipt_pack') {
+      subject = `套票購買收據 · ${pack.ref}`;
+      html = mail.layout({ ...common, glyph: 'pack', title: '多謝購買套票', intro: `${name}，你的套票已經生效，預約時選「套票扣減」即可使用。`,
+        rows: [['套票編號', pack.ref], ['套票', `${pack.minutes} 分鐘 · ${pack.area} · ${pack.total} 次`], ['購買日期', ymdHK(hkDate(pack.purchased_at))], ['有效期至', pack.expires_at ? ymdHK(hkDate(pack.expires_at)) : '—'], ['已付', mail.esc(money(pack.price) + ' · 網上付款（Stripe）')]],
+        note: '套票綁定療程長度，不可轉讓。到期日當天仍可使用。',
+        buttons: [['立即預約', PUBLIC_ORIGIN + '/', true], ['查看套票及紀錄', PUBLIC_ORIGIN + '/?history=1', false]] });
+    } else return null;
+    const r = await db.q('insert into emails (customer_id, booking_id, checkout_id, kind, to_email, subject, html) values ($1,$2,$3,$4,$5,$6,$7) returning id', [customer.id, booking ? booking.id : null, checkout ? checkout.id : null, kind, customer.email, subject, html]);
+    await deliverEmail(r.rows[0].id);
+    return r.rows[0].id;
+  } catch (e) { console.error('notify failed', kind, e.message); return null; }
+}
+/** 寄出 emails 表內的一封。*/
+async function deliverEmail(id) {
+  const m = (await db.q('select * from emails where id=$1', [id])).rows[0]; if (!m) throw new ApiError(404, 'not_found');
+  if (!mail.isConfigured()) { await db.q(`update emails set status='skipped', error='SMTP 未設定' where id=$1`, [id]); return 'skipped'; }
+  try {
+    const r = await mail.send({ to: m.to_email, subject: m.subject, html: m.html, text: mail.textOf(m.html) });
+    await db.q(`update emails set status='sent', sent_at=now(), provider_id=$2, error='' where id=$1`, [id, r.id || '']);
+    return 'sent';
+  } catch (e) {
+    await db.q(`update emails set status='failed', error=$2 where id=$1`, [id, String(e.message || e).slice(0, 500)]);
+    console.error('email send failed', id, e.message);
+    return 'failed';
+  }
+}
+const customerById = async id => (await db.q('select * from customers where id=$1', [id])).rows[0];
+
 async function createBooking({ customerId, minutes, date, time, payment, amount, therapistId = null, healthNotes = '', source, actor }) {
   const svc = (await db.q('select * from services where minutes=$1 and active', [minutes])).rows[0];
   if (!svc) throw bad('bad_service');
@@ -277,7 +355,7 @@ async function createBooking({ customerId, minutes, date, time, payment, amount,
       if (payment === 'pack') { const pid = await usePack(c, customerId, svc.id, b.id, actor); await c.query('update bookings set pack_id=$1 where id=$2', [pid, b.id]); }
       await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'created', actor, { payment, amount, source }]);
       return b.id;
-    });
+    }).then(async id => { notify('confirmed', { customer: await customerById(customerId), booking: await getBooking(id) }); return id; });
   } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
 }
 async function rescheduleBooking(b, date, time, actor, opts = {}) { return moveBooking(b, { date, time }, actor, opts); }
@@ -305,6 +383,7 @@ async function moveBooking(b, { date, time, minutes }, actor, { staff = false } 
       await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'rescheduled', actor, { from: b.starts_at, to: start, fromMinutes: b.minutes, toMinutes: mins }]);
     });
   } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
+  notify('rescheduled', { customer: await customerById(b.customer_id), booking: await getBooking(b.id), extra: { from: `${mdw(hkDate(b.starts_at))} ${hkTime(b.starts_at)} – ${hkTime(b.ends_at)}` } });
   return { therapistDropped: !!b.therapist_id && !keepTh };
 }
 async function cancelBooking(b, actor, { staff = false } = {}) {
@@ -316,6 +395,16 @@ async function cancelBooking(b, actor, { staff = false } = {}) {
     await refundPack(c, b, actor);
     await c.query('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, 'cancelled', actor]);
   });
+  // 網上付款：自動經 Stripe 全數退款
+  let refund = b.payment === 'pack' ? 'pack' : null;
+  if (b.payment === 'online') {
+    const co = (await db.q(`select * from checkouts where booking_id=$1 and status='paid' and stripe_payment_intent is not null`, [b.id])).rows[0];
+    if (co) {
+      try { await stripe.refund(co.stripe_payment_intent); await db.q(`update checkouts set status='refunded' where id=$1`, [co.id]); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'refunded', actor, { paymentIntent: co.stripe_payment_intent, amount: co.amount }]); refund = 'done'; }
+      catch (e) { console.error('REFUND FAILED — refund manually in Stripe:', co.stripe_payment_intent, e.message); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'refund_failed', actor, { paymentIntent: co.stripe_payment_intent, error: e.message }]); refund = 'manual'; }
+    } else refund = 'manual';
+  }
+  notify('cancelled', { customer: await customerById(b.customer_id), booking: await getBooking(b.id), extra: { refund, byStaff: staff } });
 }
 async function getBooking(id, customerId = null) {
   const r = await db.q(`${BOOKING_SQL} where b.id=$1 and ($2::bigint is null or b.customer_id=$2)`, [id, customerId]);
@@ -407,6 +496,50 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const rows = (await db.q(`${BOOKING_SQL} where b.starts_at >= $1 and b.starts_at < $2 and b.status <> 'cancelled' order by b.starts_at`, [at(from, '00:00'), at(addDays(from, days), '00:00')])).rows.map(bookingOut);
       return json(res, 200, { from, days, bookings: rows, today: hkDate(new Date()) });
     }
+    if (p === '/admin/api/emails' && req.method === 'GET') {
+      const cid = url.searchParams.get('customer');
+      const rows = (await db.q(`select e.id, e.kind, e.to_email, e.subject, e.status, e.error, e.created_at, e.sent_at, b.ref as booking_ref from emails e left join bookings b on b.id=e.booking_id where ($1::bigint is null or e.customer_id=$1) order by e.id desc limit 100`, [cid || null])).rows;
+      return json(res, 200, { emails: rows.map(e => ({ id: e.id, kind: e.kind, to: e.to_email, subject: e.subject, status: e.status, error: e.error, createdAt: e.created_at, sentAt: e.sent_at, bookingRef: e.booking_ref })), configured: mail.isConfigured() });
+    }
+    if ((m = /^\/admin\/api\/emails\/(\d+)\/resend$/.exec(p)) && req.method === 'POST') {
+      return json(res, 200, { status: await deliverEmail(m[1]) });
+    }
+    if ((m = /^\/admin\/api\/emails\/(\d+)\/preview$/.exec(p)) && req.method === 'GET') {
+      const e = (await db.q('select html from emails where id=$1', [m[1]])).rows[0]; if (!e) throw new ApiError(404, 'not_found');
+      return send(res, 200, e.html, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+    }
+    if ((p === '/admin/api/purchases' || p === '/admin/api/purchases.csv') && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim(), from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      if ((from && !isDate(from)) || (to && !isDate(to))) throw bad('bad_date');
+      const fromTs = from ? at(from, '00:00') : null, toTs = to ? at(addDays(to, 1), '00:00') : null;
+      const rows = (await db.q(`
+        with x as (
+          select co.created_at as at, 'online' as channel, co.kind, co.status, co.amount, co.price_kind, s.minutes, s.area, co.pack_total, co.starts_at, co.customer_id, co.id as checkout_id,
+                 coalesce(b.ref, p.ref) as ref, 'online' as method, co.stripe_payment_intent as stripe
+            from checkouts co join services s on s.id=co.service_id left join bookings b on b.id=co.booking_id left join packs p on p.id=co.pack_id
+          union all
+          select b.created_at, 'store', 'booking', case when b.status='cancelled' then 'cancelled' else 'paid' end, b.amount, '', s.minutes, s.area, null, b.starts_at, b.customer_id, null, b.ref, b.payment, null
+            from bookings b join services s on s.id=b.service_id where b.payment not in ('online','pack','') 
+          union all
+          select p.purchased_at, 'store', 'pack', 'paid', p.price, 'pack', s.minutes, s.area, p.total, null, p.customer_id, null, p.ref, p.payment, null
+            from packs p join services s on s.id=p.service_id where p.payment <> 'online'
+        )
+        select x.*, c.name as customer_name, c.phone as customer_phone, c.email as customer_email from x join customers c on c.id=x.customer_id
+        where ($1::timestamptz is null or x.at >= $1) and ($2::timestamptz is null or x.at < $2)
+          and ($3 = '' or c.name ilike '%'||$3||'%' or c.phone like '%'||$4||'%' or c.email ilike '%'||$3||'%' or x.ref = $3 or x.stripe = $3)
+        order by x.at desc limit 2000`, [fromTs, toTs, q, digits(q) || q])).rows;
+      const out = rows.map(r => ({ at: r.at, channel: r.channel, kind: r.kind, status: r.status, amount: r.amount, priceKind: r.price_kind, minutes: r.minutes, area: r.area, packTotal: r.pack_total, date: r.starts_at ? hkDate(r.starts_at) : null, time: r.starts_at ? hkTime(r.starts_at) : null,
+        customerId: r.customer_id, customer: r.customer_name, phone: r.customer_phone, email: r.customer_email, ref: r.ref, method: r.method, stripe: r.stripe, checkoutId: r.checkout_id }));
+      if (p.endsWith('.csv')) {
+        const ST = { pending: '付款中', paid: '已付款', expired: '已過期', failed: '失敗', refunded: '已退款', cancelled: '已取消' }, ME = { online: '網上付款 (Stripe)', pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款' };
+        const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const head = ['日期', '時間', '客人', '電話', '電郵', '項目', '療程分鐘', '預約日期', '預約時間', '金額 (HKD)', '付款方式', '狀態', '編號', 'Stripe 付款編號'];
+        const lines = out.map(r => [hkDate(r.at), hkTime(r.at), r.customer, r.phone, r.email, r.kind === 'pack' ? `${r.minutes} 分鐘 ${r.packTotal} 次套票` : `${r.minutes} 分鐘 ${r.area}` + (r.priceKind === 'first' ? '（首次體驗價）' : ''), r.minutes, r.date || '', r.time || '', r.amount, ME[r.method] || r.method, ST[r.status] || r.status, r.ref || '', r.stripe || ''].map(cell).join(','));
+        const csv = '\ufeff' + [head.join(','), ...lines].join('\r\n');
+        return send(res, 200, csv, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="senses-purchases-${from || 'all'}-${to || 'all'}.csv"`, 'Cache-Control': 'no-store' });
+      }
+      return json(res, 200, { purchases: out, paymentsOpen: stripe.isOpen(), testMode: stripe.isTestMode() });
+    }
     if (p === '/admin/api/checkouts' && req.method === 'GET') {
       const q = String(url.searchParams.get('q') || '').trim();
       const rows = (await db.q(`${CHECKOUT_SQL} where ($1 = '' or c.name ilike '%'||$1||'%' or c.phone like '%'||$2||'%' or c.email ilike '%'||$1||'%' or co.stripe_session_id = $1 or co.stripe_payment_intent = $1) order by co.id desc limit 200`, [q, digits(q) || q])).rows;
@@ -497,11 +630,12 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
           (select count(*) from bookings b where b.customer_id=c.id and b.status='completed') as visits,
           (select count(*) from bookings b where b.customer_id=c.id and b.status='confirmed' and b.starts_at > now()) as upcoming,
           (select coalesce(sum(remaining),0) from packs p where p.customer_id=c.id) as credits,
+          (select array_agg(distinct m) from (select b.payment as m from bookings b where b.customer_id=c.id and b.status<>'cancelled' and b.payment<>'' union select p.payment from packs p where p.customer_id=c.id) x where m is not null) as methods,
           (select max(starts_at) from bookings b where b.customer_id=c.id and b.status<>'cancelled') as last_at,
           (select min(starts_at) from bookings b where b.customer_id=c.id and b.status='confirmed' and b.starts_at > now()) as next_at
         from customers c where $1 = '' or c.name ilike '%'||$1||'%' or regexp_replace(c.phone,'\\D','','g') like '%'||regexp_replace($1,'\\D','','g')||'%' or c.email ilike '%'||$1||'%'
         order by greatest(coalesce((select max(starts_at) from bookings b where b.customer_id=c.id), c.created_at), c.created_at) desc limit 200`, [qs])).rows;
-      return json(res, 200, { customers: rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, email: r.email, visits: Number(r.visits), upcoming: Number(r.upcoming), credits: Number(r.credits), lastAt: r.last_at, nextAt: r.next_at, createdAt: r.created_at })) });
+      return json(res, 200, { customers: rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, email: r.email, visits: Number(r.visits), upcoming: Number(r.upcoming), credits: Number(r.credits), methods: r.methods || [], lastAt: r.last_at, nextAt: r.next_at, createdAt: r.created_at })) });
     }
     if ((m = /^\/admin\/api\/customers\/(\d+)$/.exec(p))) {
       const c = (await db.q('select * from customers where id=$1', [m[1]])).rows[0]; if (!c) throw new ApiError(404, 'not_found');
@@ -562,4 +696,4 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
   };
 }
 
-module.exports = { createApi, upsertGoogleCustomer, reconcilePending, hkDate, hkTime };
+module.exports = { createApi, upsertGoogleCustomer, reconcilePending, setPublicOrigin, hkDate, hkTime };

@@ -10,6 +10,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "nodemailer": "^6.10.1",
     "pg": "^8.23.1"
   }
 }

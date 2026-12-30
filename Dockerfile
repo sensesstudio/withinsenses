@@ -3,7 +3,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY server.js api.js db.js stripe.js ./
+COPY server.js api.js db.js stripe.js mail.js ./
 COPY sql ./sql
 COPY public ./public
 COPY admin ./admin

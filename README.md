@@ -85,6 +85,28 @@ Railway 重新部署後，`https://withinsenses.com/health` 會顯示 `"googleCo
 時段可預約的條件：房間有空，而且至少一位治療師當值。後台日曆可以拖動預約改時間、拉底邊改療程長度，放手後會先顯示確認面板，按「確認改動」才寫入；不可用的位置會以紅色虛線顯示並拒絕。
 `bookings` 有資料庫層面的排他約束：已確認的預約時間不可重疊（一間房）。
 
+## 電郵通知
+
+客人預約確認（含收據）、改期、取消、購買套票收據，會以 Senses 的電郵寄出，款式跟 `design/booking/email-notifications`。
+客人自行取消網上付款的預約時，系統會自動經 Stripe 全數退款並在電郵註明。
+
+用 Google Workspace 的 `cs@senses-studio.co` 寄出，在 Railway 的 Variables 設定：
+
+| 變數 | 內容 |
+|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `465` |
+| `SMTP_USER` | `cs@senses-studio.co` |
+| `SMTP_PASS` | 該帳戶的 **App password**（16 位，不是登入密碼） |
+| `MAIL_FROM` | `Senses Studio <cs@senses-studio.co>` |
+| `PUBLIC_URL` | `https://withinsenses.com`（電郵內的連結及標誌） |
+
+App password 的做法：用 cs@senses-studio.co 登入 myaccount.google.com → Security → 2-Step Verification（要先開啟）→ 最底 App passwords → 建立一個，名稱隨意，複製 16 位密碼。
+Workspace 管理員如關閉了 App passwords，要在 admin.google.com → Security → 2-Step Verification 內允許。
+
+未設定之前電郵只會記錄不會寄出；客戶檔案的「電郵通知」一欄可預覽及重寄。Gmail 每日上限約 2,000 封。
+如不想與 Stripe 自己的收據重複，在 Stripe → Settings → Emails 關閉「Successful payments」。
+
 ## 後台員工帳戶
 
 員工帳戶在 Railway 的 Variables 設定，不放入 repo：
@@ -122,7 +144,7 @@ Stripe 後台 → Developers → Webhooks → Add endpoint：
 
 系統不只靠 webhook：客人付款後返回網站、打開「我的預約」，以及伺服器每 5 分鐘的背景工作，都會主動向 Stripe 核對未完成的付款，已付款就補回預約或套票。後台「付款紀錄」頁（`/admin/payments`）列出所有網上付款及狀態，可逐筆按「核對」。
 
-未做：Promo Code（正式模式下已隱藏）、客人自行取消後的退款（要在 Stripe 後台手動退）、確認電郵。
+未做：Promo Code（正式模式下已隱藏）、WhatsApp 提醒。
 
 測試：`DATABASE_URL=postgres://...本機測試資料庫 node test/checkout.e2e.js`（會清空該資料庫）。
 

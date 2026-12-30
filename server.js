@@ -78,7 +78,7 @@ function adminPage(file, user) {
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin });
-const { reconcilePending } = require('./api');
+const { reconcilePending, setPublicOrigin } = require('./api');
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');

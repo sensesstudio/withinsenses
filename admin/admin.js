@@ -16,6 +16,17 @@ const ymd = s => { const d = new Date(s); return d.getFullYear() + ' 年 ' + (d.
 const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', card: '信用卡（網上）', online: '網上付款（Stripe）', first: '首次體驗價' };
 const payLabel = b => (PAY[b.payment] || b.payment || '—') + (b.amount ? ' · ' + money(b.amount) : '');
 const STATUS = { confirmed: '已確認', completed: '已完成', cancelled: '已取消', no_show: '缺席' };
+const PM_ICON = {
+  online: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>',
+  card_in_store: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M15 15h3"/></svg>',
+  cash: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 9h.01M19 15h.01"/></svg>',
+  payme: '<svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>',
+  fps: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  pack: '<svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM4 11h16M9 7V5a3 3 0 0 1 6 0v2"/></svg>',
+  unpaid: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
+};
+const PM_LABEL = { online: '網上付款', card_in_store: '店內刷卡', cash: '現金', payme: 'PayMe', fps: 'FPS', pack: '套票', unpaid: '未付款' };
+const pmChip = m => `<span class="pm" title="${PM_LABEL[m] || m}">${PM_ICON[m] || ''}${PM_LABEL[m] || m}</span>`;
 const $ = id => document.getElementById(id);
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -215,7 +226,7 @@ function clients() {
   const rows = $('rows'), q = $('q'); let t;
   const draw = async () => {
     const r = await api('/admin/api/customers?q=' + encodeURIComponent(q.value.trim()));
-    rows.innerHTML = r.customers.map(c => `<tr><th scope="row"><a href="/admin/clients/${c.id}">${esc(c.name || '（未填姓名）')}</a></th><td>${esc(c.phone)}</td><td>${c.visits} 次</td><td>${c.credits ? c.credits + ' 次' : '<span class="muted">—</span>'}</td><td>${c.nextAt ? mdw(key(new Date(c.nextAt))) : c.lastAt ? '<span class="muted">' + mdw(key(new Date(c.lastAt))) + '</span>' : '<span class="muted">—</span>'}</td><td>${c.credits ? '<span class="badge blush">套票客戶</span>' : c.visits === 0 ? '<span class="badge outline">新客</span>' : '<span class="muted">一般</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">沒有符合的客戶。</td></tr>';
+    rows.innerHTML = r.customers.map(c => `<tr><th scope="row"><a href="/admin/clients/${c.id}">${esc(c.name || '（未填姓名）')}</a></th><td>${esc(c.phone)}</td><td>${c.visits} 次</td><td>${c.credits ? c.credits + ' 次' : '<span class="muted">—</span>'}</td><td><div class="pms">${(c.methods || []).map(pmChip).join('') || '<span class="muted">—</span>'}</div></td><td>${c.nextAt ? mdw(key(new Date(c.nextAt))) : c.lastAt ? '<span class="muted">' + mdw(key(new Date(c.lastAt))) + '</span>' : '<span class="muted">—</span>'}</td><td>${c.credits ? '<span class="badge blush">套票客戶</span>' : c.visits === 0 ? '<span class="badge outline">新客</span>' : '<span class="muted">一般</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">沒有符合的客戶。</td></tr>';
   };
   q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); };
   draw().catch(fail);
@@ -227,6 +238,7 @@ function client() {
   const draw = async () => {
     const M = await meta();
     const { customer: c, bookings, packs, ledger } = await api('/admin/api/customers/' + id);
+    const { emails, configured: mailOk } = await api('/admin/api/emails?customer=' + id).catch(() => ({ emails: [], configured: false }));
     const done = bookings.filter(b => b.status === 'completed'), up = bookings.filter(b => b.status === 'confirmed' && new Date(b.date + 'T' + b.end + ':00+08:00') > new Date());
     const spent = bookings.filter(b => b.status !== 'cancelled').reduce((s, b) => s + (b.amount || 0), 0) + packs.reduce((s, p) => s + (p.price || 0), 0);
     const credits = packs.reduce((s, p) => s + p.remaining, 0);
@@ -256,6 +268,9 @@ function client() {
             <div class="dots">${Array.from({ length: p.total }, (_, i) => `<i style="opacity:${i < p.remaining ? 1 : .25}"></i>`).join('')}</div>
             <div style="font-size:12px;opacity:.8;margin-top:12px;line-height:1.7">已用 ${p.total - p.remaining} 次 · 購買日期 ${md(key(new Date(p.purchasedAt)))}<br>有效期 ${p.expiresAt ? '至 ' + ymd(p.expiresAt) : '[待定]'}</div>
             <button class="btn sm adj" data-id="${p.id}" style="margin-top:20px;background:transparent;border-color:rgba(245,239,234,.5);color:var(--cream)">調整次數</button></section>`).join('')}
+          <section class="panel"><div class="label">電郵通知</div>
+            ${mailOk ? '' : '<p class="warnp" style="margin-top:10px">SMTP 未設定，電郵只會記錄不會寄出（見 README「電郵通知」）。</p>'}
+            <div style="margin-top:10px;font-size:12px;line-height:1.7">${emails.map(e => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid var(--linen);padding:6px 0"><div style="min-width:0"><div style="color:var(--espresso);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.subject)}</div><div class="muted" style="font-size:11px">${md(key(new Date(e.createdAt)))} · ${{ sent: '已寄出', failed: '寄送失敗', skipped: '未寄出', pending: '處理中' }[e.status]}${e.error ? ' · ' + esc(e.error) : ''}</div></div><div style="display:flex;gap:4px;flex:none"><a class="btn ghost sm" href="/admin/api/emails/${e.id}/preview" target="_blank" rel="noopener">預覽</a><button class="btn ghost sm rs" data-id="${e.id}">${e.status === 'sent' ? '重寄' : '再試'}</button></div></div>`).join('') || '<span class="muted">未有電郵。</span>'}</div></section>
           <section class="panel"><div class="label">出售套票</div><div class="kvs" style="margin-top:14px"><div class="field"><label for="pk-svc">療程</label><select id="pk-svc">${M.services.map(s => `<option value="${s.minutes}">${s.label} · ${s.area}</option>`).join('')}</select></div>
             <div class="field"><label for="pk-n">次數</label><select id="pk-n"><option value="5">5 次</option><option value="10">10 次</option></select></div>
             <div class="field"><label for="pk-pay">付款方式</label><select id="pk-pay">${['cash', 'card_in_store', 'payme', 'fps'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
@@ -267,6 +282,7 @@ function client() {
         </div></div>`;
     const pkPrice = () => { const s = M.services.find(x => String(x.minutes) === $('pk-svc').value); $('pk-price').value = $('pk-n').value === '5' ? s.pack5 : s.pack10; };
     $('pk-svc').onchange = pkPrice; $('pk-n').onchange = pkPrice; pkPrice();
+    m.querySelectorAll('.rs').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/emails/' + b.dataset.id + '/resend', { method: 'POST' }).then(r => { toast({ sent: '已寄出', failed: '寄送失敗', skipped: 'SMTP 未設定' }[r.status] || r.status); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
     $('pk-ok').onclick = () => api('/admin/api/customers/' + id + '/packs', { method: 'POST', body: { minutes: Number($('pk-svc').value), total: Number($('pk-n').value), payment: $('pk-pay').value, price: Number($('pk-price').value) } }).then(() => { toast('已記錄套票'); draw(); }).catch(fail);
     $('memo-ok').onclick = () => api('/admin/api/customers/' + id, { method: 'PATCH', body: { internalNotes: $('memo').value } }).then(() => toast('已儲存')).catch(fail);
     m.querySelectorAll('.adj').forEach(b => b.onclick = () => { const v = prompt('調整次數（例如 -1 或 +2）'); const delta = Number(v); if (!delta) return; const note = prompt('原因（選填）') || '手動調整'; api('/admin/api/packs/' + b.dataset.id + '/adjust', { method: 'POST', body: { delta, note } }).then(() => { toast('已調整'); draw(); }).catch(fail); });
@@ -310,27 +326,35 @@ function therapists() {
   $('add').onsubmit = ev => { ev.preventDefault(); api('/admin/api/therapists', { method: 'POST', body: { name: $('add-name').value } }).then(() => { $('add-name').value = ''; META = null; draw(); }).catch(fail); };
   draw().catch(fail);
 }
-/* ---------- 付款紀錄（Stripe checkout） ---------- */
+/* ---------- 付款紀錄：網上及店內所有購買 ---------- */
 function payments() {
-  const rows = $('rows'), q = $('q'), st = $('status'); let t;
-  const CS = { pending: ['付款中', 'warn'], paid: ['已付款', 'ok'], expired: ['已過期', 'muted'], failed: ['失敗', 'muted'], refunded: ['已退款', 'warn'] };
+  const rows = $('rows'), q = $('q'), st = $('status'), fromEl = $('from'), toEl = $('to'), tiles = $('tiles'); let t;
+  const CS = { pending: ['付款中', 'warn'], paid: ['已付款', 'ok'], expired: ['已過期', 'muted'], failed: ['失敗', 'muted'], refunded: ['已退款', 'warn'], cancelled: ['已取消', 'muted'] };
   const when = s => { const d = new Date(s); return md(key(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const setRange = r => { const td = today(); let f = '', to = '';
+    if (r === 'today') f = to = td; else if (r === 'week') { f = monday(td); to = addDays(f, 6); } else if (r === 'month') { f = td.slice(0, 8) + '01'; const d = D(f); d.setMonth(d.getMonth() + 1); d.setDate(0); to = key(d); }
+    fromEl.value = f; toEl.value = to; $('range').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === r)); };
+  const params = () => new URLSearchParams({ q: q.value.trim(), from: fromEl.value, to: toEl.value }).toString();
   const draw = async () => {
-    const r = await api('/admin/api/checkouts?q=' + encodeURIComponent(q.value.trim()));
-    st.textContent = r.paymentsOpen ? (r.testMode ? 'Stripe 測試模式：付款不會真正扣數。' : 'Stripe 正式模式。') + ' 系統每 5 分鐘自動向 Stripe 核對未完成的付款；客人已付款但預約未出現，按該行「核對」即可補回。' : '網上付款未開通（要設定 STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET、BOOKING_OPEN）。';
-    rows.innerHTML = r.checkouts.map(c => { const [lbl, cls] = CS[c.status] || [c.status, '']; return `<tr>
-      <th scope="row" style="white-space:nowrap">${when(c.createdAt)}</th>
+    $('export').href = '/admin/api/purchases.csv?' + params();
+    const r = await api('/admin/api/purchases?' + params());
+    st.textContent = (r.paymentsOpen ? (r.testMode ? 'Stripe 測試模式：付款不會真正扣數。' : '網上付款（Stripe 正式模式）已開放。') : '網上付款未開通。') + ' 這頁包括網上付款及員工記錄的店內付款。系統每 5 分鐘自動向 Stripe 核對未完成的網上付款。';
+    const paid = r.purchases.filter(x => x.status === 'paid'), sum = paid.reduce((n, x) => n + (x.amount || 0), 0), online = paid.filter(x => x.channel === 'online').reduce((n, x) => n + (x.amount || 0), 0);
+    tiles.innerHTML = [['已收款', money(sum)], ['網上付款', money(online)], ['店內付款', money(sum - online)], ['筆數', paid.length + ' 筆']].map(([k, v]) => `<div class="tile"><div>${k}</div><div>${v}</div></div>`).join('');
+    rows.innerHTML = r.purchases.map(c => { const [lbl, cls] = CS[c.status] || [c.status, '']; return `<tr>
+      <th scope="row" style="white-space:nowrap">${when(c.at)}</th>
       <td><a href="/admin/clients/${c.customerId}">${esc(c.customer || '—')}</a><div class="muted" style="font-size:11px">${esc(c.phone || '')}</div></td>
-      <td>${c.kind === 'pack' ? c.minutes + ' 分鐘 · ' + c.packTotal + ' 次套票' : c.minutes + ' 分鐘 · ' + mdw(c.date) + ' ' + c.time}${c.priceKind === 'first' ? '<div class="muted" style="font-size:11px">首次體驗價</div>' : ''}</td>
-      <td style="font-weight:400">${money(c.amount)}</td><td class="${cls}">${lbl}</td>
-      <td>${c.bookingRef || c.packRef || (c.status === 'refunded' ? '時段已被佔，已退款' : '<span class="muted">—</span>')}</td>
-      <td class="muted" style="font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.stripeSession || '')}">${esc(c.paymentIntent || c.stripeSession || '')}</td>
-      <td>${['pending', 'expired', 'failed'].includes(c.status) && c.stripeSession ? `<button class="btn ghost sm rc" data-id="${c.id}">核對</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">沒有紀錄。</td></tr>';
+      <td>${c.kind === 'pack' ? c.minutes + ' 分鐘 · ' + c.packTotal + ' 次套票' : c.minutes + ' 分鐘 · ' + c.area + (c.date ? ' · ' + mdw(c.date) + ' ' + c.time : '')}${c.priceKind === 'first' ? '<div class="muted" style="font-size:11px">首次體驗價</div>' : ''}</td>
+      <td style="font-weight:400">${money(c.amount)}</td><td>${pmChip(c.method)}</td><td class="${cls}">${lbl}</td>
+      <td class="muted" style="font-size:11px;white-space:nowrap" title="${esc(c.stripe || '')}">${c.ref || (c.status === 'refunded' && !c.ref ? '時段已被佔，已退款' : '—')}</td>
+      <td>${['pending', 'expired', 'failed'].includes(c.status) && c.checkoutId ? `<button class="btn ghost sm rc" data-id="${c.checkoutId}">核對</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">此範圍沒有紀錄。</td></tr>';
     rows.querySelectorAll('.rc').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/checkouts/' + b.dataset.id + '/reconcile', { method: 'POST' }).then(r => { toast('Stripe 回覆：' + (CS[r.status] || [r.status])[0]); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
   };
   q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); };
+  fromEl.onchange = toEl.onchange = () => { $('range').querySelectorAll('button').forEach(b => b.classList.remove('on')); draw().catch(fail); };
+  $('range').querySelectorAll('button').forEach(b => b.onclick = () => { setRange(b.dataset.r); draw().catch(fail); });
   $('recon').onclick = () => { $('recon').disabled = true; api('/admin/api/checkouts/reconcile', { method: 'POST' }).then(r => { toast('已核對 ' + r.checked + ' 筆'); draw(); }).catch(fail).finally(() => $('recon').disabled = false); };
-  draw().catch(fail);
+  setRange('month'); draw().catch(fail);
 }
 return { calendar, clients, client, therapists, payments };
 })();
