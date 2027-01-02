@@ -27,9 +27,10 @@
 <main>
   <div class="head"><div><div class="eyebrow">Within Senses - Recovery Massage</div><h1 class="pg">治療師及更表</h1></div>
     <form id="add" style="display:flex;gap:8px;align-items:center"><input class="search" id="add-name" placeholder="新治療師名字" required style="width:220px"><button class="btn" type="submit">新增</button></form></div>
-  <p class="note" style="font-size:13px;margin-top:14px">先揀治療師，再在月曆點選日子，然後設定該些日子的當值時段。客人只可以預約「房間有空，而且至少一位治療師當值」的時段，改動即時生效。</p>
-  <div class="chips" id="who" style="margin-top:20px"></div>
-  <section class="panel" id="month-panel" style="margin-top:20px">
+  <div class="label" style="margin-top:22px">第 1 步 · 揀治療師</div>
+  <div class="chips big" id="who" style="margin-top:10px"></div>
+  <div class="label" style="margin-top:26px">第 2 步 · 點選日子，第 3 步 · 設定時段</div>
+  <section class="panel" id="month-panel" style="margin-top:10px">
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
       <div style="display:flex;align-items:center;gap:8px"><button class="rnd" id="m-prev" aria-label="上一月"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div class="serif" id="m-title" style="font-size:22px;color:var(--espresso);white-space:nowrap"></div><button class="rnd" id="m-next" aria-label="下一月"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn ghost sm" id="sel-all">選全月</button><button class="btn ghost sm" id="sel-wd">選平日</button><button class="btn ghost sm" id="sel-we">選週末</button><button class="btn ghost sm" id="sel-none">清除選擇</button></div></div>
@@ -42,6 +43,7 @@
         <button class="btn sm" id="ap-on">設為當值</button><button class="btn sec sm" id="ap-off">設為休息</button><button class="btn ghost sm" id="ap-reset">還原每週預設</button></div>
       <p class="note" style="font-size:12px;margin:10px 0 0">設定只影響已選的日子。未特別設定的日子跟下面的每週預設。</p></div>
   </section>
+  <p class="note" style="font-size:13px;margin-top:16px">客人只可以預約「房間有空，而且至少一位治療師當值」的時段，改動即時生效。未特別設定的日子跟每週預設。</p>
   <details style="margin-top:24px"><summary class="label" style="cursor:pointer">每週預設、休假時段、新增／停用治療師</summary>
   <div id="list" style="margin-top:16px;display:flex;flex-direction:column;gap:24px"></div></details>
 </main>

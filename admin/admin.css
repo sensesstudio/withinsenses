@@ -129,3 +129,6 @@ table.lv td.done{opacity:.55}
 .mcal .dc b{display:block;font-weight:500;font-size:14px;color:var(--espresso)}
 .mcal .dc.on b{color:var(--sage-fg)}
 .mcal .dc.today b{color:var(--rust)}
+.chips.big button{font-size:15px;padding:14px 22px;display:inline-flex;align-items:center;gap:10px}
+.chips.big button i{width:28px;height:28px;border-radius:50%;background:var(--blush);color:var(--espresso);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;font-family:var(--serif)}
+.chips.big button[aria-pressed=true] i{background:var(--ivory)}

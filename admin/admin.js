@@ -319,7 +319,7 @@ function therapists() {
   const times30 = (() => { const a = []; for (let m = 6 * 60; m <= 24 * 60; m += 30) a.push(mToT(m)); return a; })();
   $('ap-start').innerHTML = times30.map(t => `<option ${t === '11:00' ? 'selected' : ''}>${t}</option>`).join(''); $('ap-end').innerHTML = times30.map(t => `<option ${t === '20:00' ? 'selected' : ''}>${t}</option>`).join('');
   const monthRange = () => { const f = month + '-01', d = D(f); d.setMonth(d.getMonth() + 1); d.setDate(0); return [f, key(d)]; };
-  const drawWho = ts => { $('who').innerHTML = ts.filter(t => t.active).map(t => `<button data-id="${t.id}" aria-pressed="${String(t.id) === String(cur)}">${esc(t.name)}</button>`).join('') || '<span class="muted">先在下面新增治療師</span>';
+  const drawWho = ts => { $('who').innerHTML = ts.filter(t => t.active).map(t => `<button data-id="${t.id}" aria-pressed="${String(t.id) === String(cur)}"><i aria-hidden="true">${esc((t.name || '?').trim()[0])}</i>${esc(t.name)}</button>`).join('') || '<span class="muted">先在右上角輸入名字新增治療師</span>';
     $('who').querySelectorAll('button').forEach(b => b.onclick = () => { cur = b.dataset.id; selected.clear(); drawWho(ts); drawMonth().catch(fail); }); };
   const drawMonth = async () => {
     const [from, to] = monthRange(); $('m-title').textContent = month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月';
