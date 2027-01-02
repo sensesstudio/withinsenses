@@ -33,7 +33,7 @@ h1.pg{font-family:var(--serif);font-weight:400;font-size:38px;line-height:1.1;co
 .cal-grid .dh b.today{background:var(--taupe);color:var(--ivory)}
 .cal-grid .hours{position:relative;height:540px;font-size:11px;color:var(--taupe)}
 .cal-grid .hours div{position:absolute;right:8px;transform:translateY(-7px)}
-.cal-grid .col{position:relative;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)}
+.cal-grid .col{position:relative;cursor:cell;height:540px;border-radius:10px;background-image:repeating-linear-gradient(to bottom,var(--linen) 0,var(--linen) 1px,transparent 1px,transparent 60px)}
 .cal-grid .col.today{background-color:var(--cream)}
 .ev{position:absolute;left:4px;right:4px;border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.5;overflow:hidden;color:var(--espresso);cursor:pointer;border:1.5px solid transparent;text-decoration:none;display:block}
 .ev.T0{background:var(--blush)}.ev.T1{background:var(--almond)}

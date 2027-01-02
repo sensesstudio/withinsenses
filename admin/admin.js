@@ -63,6 +63,7 @@ function calendar() {
   let dayCache = {};  // date -> availability（拖放時即時判斷）
   const avail = async (date, ignoreId) => { const k = date + ':' + ignoreId; if (!dayCache[k]) dayCache[k] = api('/admin/api/availability?date=' + date + '&ignore=' + ignoreId).catch(() => ({ slots: [] })); return dayCache[k]; };
   let preNew = new URLSearchParams(location.search).get('new'); if (preNew) { mode = 'new'; history.replaceState(null, '', '/admin'); }
+  let preSlot = null; // 點空白格：{ date, time } 預先填入新增預約表格
   const draw = async () => {
     const M = await meta(); dayCache = {};
     data = await api('/admin/api/calendar?from=' + weekStart + '&days=7');
@@ -77,7 +78,7 @@ function calendar() {
     h += `<div class="hours" style="height:${H * 60}px">` + Array.from({ length: H + 1 }, (_, i) => `<div style="top:${i * 60}px">${mToT(open + i * 60)}</div>`).join('') + '</div>';
     for (let i = 0; i < 7; i++) {
       const d = addDays(weekStart, i);
-      h += `<div class="col ${d === data.today ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}">` + evs.filter(e => e.date === d).map(e => {
+      h += `<div class="col ${d === data.today ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}" title="點空白位置替客人新增預約">` + evs.filter(e => e.date === d).map(e => {
         const top = tToM(e.time) - open, hgt = e.minutes, done = e.status !== 'confirmed';
         return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'};${done ? 'opacity:.5' : ''}" title="${done ? '' : '拖動改時間；拉底邊改療程長度'}">
           <div style="white-space:nowrap"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${e.minutes} 分鐘${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}${done ? '' : '<div class="rs"></div>'}</a>`;
@@ -88,6 +89,12 @@ function calendar() {
     $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${thColor(i)})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span><span style="margin-left:auto">私人房一間 · 拖動預約改時間，拉底邊改長度，改前會先確認</span>';
     $('grid').querySelectorAll('.ev').forEach(a => { a.onclick = ev => { ev.preventDefault(); if (a.dataset.dragged) { delete a.dataset.dragged; return; } sel = evs.find(x => String(x.id) === a.dataset.id); mode = 'view'; pending = null; drawDetail(); }; });
     bindDrag(evs, M, open, close);
+    $('grid').querySelectorAll('.col').forEach(col => col.onclick = ev => {
+      if (ev.target.closest('.ev') || ev.target.classList.contains('dragghost')) return;
+      const r = col.getBoundingClientRect(); let m = open + Math.floor((ev.clientY - r.top) / M.hours.step) * M.hours.step; m = Math.max(open, Math.min(close - M.hours.step, m));
+      const date = col.dataset.date; if (date < data.today || (date === data.today && m <= tToM(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong', hour: '2-digit', minute: '2-digit' })))) return toast('此時間已過');
+      preSlot = { date, time: mToT(m) }; sel = null; pending = null; mode = 'new'; drawDetail();
+    });
     if (sel) sel = evs.find(x => String(x.id) === String(sel.id)) || null;
     drawDetail();
   };
@@ -222,7 +229,9 @@ function calendar() {
     $('n-time').onchange = fillTh;
     const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; if (p !== 'pack') $('n-amt').value = s.single; };
     $('n-svc').onchange = () => { fillTime(); fillAmt(); }; $('n-date').onchange = fillTime; $('n-pay').onchange = fillAmt;
+    if (preSlot) { $('n-date').value = preSlot.date; }
     await fillTime(); fillAmt();
+    if (preSlot) { const want = preSlot.time; preSlot = null; if ([...$('n-time').options].some(o => o.value === want)) $('n-time').value = want; else toast(want + ' 不可預約（已有預約或沒有治療師當值），請另選時間'); await fillTh(); }
     let t; $('n-q').oninput = () => { clearTimeout(t); picked = null; $('n-newc').style.display = ''; const q = $('n-q').value.trim(); if (q.length < 2) { $('n-hits').innerHTML = ''; return; }
       t = setTimeout(async () => { const r = await api('/admin/api/customers?q=' + encodeURIComponent(q)); $('n-hits').innerHTML = r.customers.slice(0, 6).map(c => `<button type="button" class="btn sec sm" style="justify-content:flex-start" data-id="${c.id}">${esc(c.name)} · ${esc(c.phone)}${c.credits ? ' · 套票餘 ' + c.credits : ''}</button>`).join('');
         $('n-hits').querySelectorAll('button').forEach(b => b.onclick = () => { picked = r.customers.find(c => String(c.id) === b.dataset.id); $('n-q').value = picked.name + ' · ' + picked.phone; $('n-hits').innerHTML = ''; $('n-newc').style.display = 'none'; }); }, 250); };
