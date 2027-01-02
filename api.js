@@ -39,7 +39,10 @@ const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name 
 async function therapistWindows(date) {
   const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
   const hkDow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Hong_Kong', weekday: 'short' }).format(at(date, '12:00')));
-  const hrs = (await db.q(`select h.therapist_id, h.start_time, h.end_time from therapist_hours h join therapists t on t.id=h.therapist_id where t.active and h.dow=$1`, [hkDow])).rows;
+  // 逐日更表優先於每週預設
+  const weekly = (await db.q(`select h.therapist_id, h.start_time, h.end_time from therapist_hours h join therapists t on t.id=h.therapist_id where t.active and h.dow=$1`, [hkDow])).rows;
+  const daily = (await db.q(`select d.therapist_id, d.start_time, d.end_time from therapist_days d join therapists t on t.id=d.therapist_id where t.active and d.day=$1`, [date])).rows;
+  const hrs = [...daily.filter(d => d.start_time), ...weekly.filter(w => !daily.some(d => d.therapist_id === w.therapist_id))];
   const offs = (await db.q(`select therapist_id, starts_at, ends_at from therapist_time_off where starts_at < $2 and ends_at > $1`, [dayStart, dayEnd])).rows;
   return hrs.map(h => {
     const s = tToM(String(h.start_time).slice(0, 5)), e = tToM(String(h.end_time).slice(0, 5));
@@ -714,6 +717,32 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
         });
       }
       return json(res, 200, { ok: true });
+    }
+    if ((m = /^\/admin\/api\/therapists\/(\d+)\/days$/.exec(p)) && req.method === 'GET') {
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to'); if (!isDate(from) || !isDate(to) || to < from) throw bad('bad_date');
+      const weekly = (await db.q('select dow, start_time, end_time from therapist_hours where therapist_id=$1', [m[1]])).rows;
+      const daily = (await db.q('select day::text as day, start_time, end_time from therapist_days where therapist_id=$1 and day between $2 and $3', [m[1], from, to])).rows;
+      const offs = (await db.q('select starts_at, ends_at from therapist_time_off where therapist_id=$1 and starts_at < $3 and ends_at > $2', [m[1], at(from, '00:00'), at(addDays(to, 1), '00:00')])).rows;
+      const days = []; const t5 = v => v ? String(v).slice(0, 5) : null;
+      for (let d = from; d <= to; d = addDays(d, 1)) {
+        const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Hong_Kong', weekday: 'short' }).format(at(d, '12:00')));
+        const o = daily.find(x => x.day === d), w = weekly.find(x => x.dow === dow);
+        const s0 = at(d, '00:00'), e0 = at(addDays(d, 1), '00:00');
+        const wholeOff = offs.some(x => x.starts_at <= s0 && x.ends_at >= e0);
+        days.push({ day: d, start: o ? t5(o.start_time) : w ? t5(w.start_time) : null, end: o ? t5(o.end_time) : w ? t5(w.end_time) : null, override: !!o, timeOff: wholeOff });
+      }
+      return json(res, 200, { days });
+    }
+    if ((m = /^\/admin\/api\/therapists\/(\d+)\/days$/.exec(p)) && req.method === 'PUT') {
+      const b = await readJson(req); const days = Array.isArray(b.days) ? b.days.filter(isDate) : []; if (!days.length || days.length > 62) throw bad('bad_date');
+      await db.tx(async c => {
+        for (const d of days) {
+          if (b.reset) await c.query('delete from therapist_days where therapist_id=$1 and day=$2', [m[1], d]);
+          else if (b.off) await c.query('insert into therapist_days (therapist_id, day, start_time, end_time) values ($1,$2,null,null) on conflict (therapist_id, day) do update set start_time=null, end_time=null', [m[1], d]);
+          else { if (!isTime(b.start) || !isTime(b.end) || tToM(b.end) <= tToM(b.start)) throw bad('bad_hours'); await c.query('insert into therapist_days (therapist_id, day, start_time, end_time) values ($1,$2,$3,$4) on conflict (therapist_id, day) do update set start_time=$3, end_time=$4', [m[1], d, b.start, b.end]); }
+        }
+      });
+      return json(res, 200, { ok: true, count: days.length });
     }
     if ((m = /^\/admin\/api\/therapists\/(\d+)\/time-off$/.exec(p)) && req.method === 'POST') {
       const b = await readJson(req);

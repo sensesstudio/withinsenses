@@ -114,3 +114,18 @@ table.lv td.done{opacity:.55}
 .lv-empty{font-size:12px;color:var(--fg3);padding:6px 0 2px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
 [hidden]{display:none!important}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{border:1px solid var(--linen);background:var(--ivory);color:var(--taupe);font:inherit;font-size:13px;padding:9px 16px;border-radius:999px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--espresso);color:var(--ivory);border-color:var(--espresso)}
+.mcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.mcal .wd{font-size:10px;letter-spacing:.14em;color:var(--taupe);text-align:center;padding:4px 0 6px}
+.mcal .dc{min-height:64px;border-radius:12px;padding:8px 9px;cursor:pointer;border:1.5px solid transparent;background:var(--sand);color:var(--taupe);font-size:12px;line-height:1.5;user-select:none}
+.mcal .dc.on{background:var(--sage-bg);color:var(--sage-fg)}
+.mcal .dc.ov{border-style:dashed;border-color:var(--taupe)}
+.mcal .dc.sel{border-style:solid;border-color:var(--espresso);box-shadow:0 0 0 1px var(--espresso) inset}
+.mcal .dc.past{opacity:.45;cursor:default}
+.mcal .dc.blank{background:transparent;cursor:default}
+.mcal .dc b{display:block;font-weight:500;font-size:14px;color:var(--espresso)}
+.mcal .dc.on b{color:var(--sage-fg)}
+.mcal .dc.today b{color:var(--rust)}

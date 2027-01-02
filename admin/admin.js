@@ -314,10 +314,36 @@ function client() {
 /* ---------- 治療師及更表 ---------- */
 function therapists() {
   const list = $('list');
+  /* ---- 逐日更表：揀人 → 點日子 → 設時段 ---- */
+  let cur = null, month = today().slice(0, 7), selected = new Set(), days = [];
+  const times30 = (() => { const a = []; for (let m = 6 * 60; m <= 24 * 60; m += 30) a.push(mToT(m)); return a; })();
+  $('ap-start').innerHTML = times30.map(t => `<option ${t === '11:00' ? 'selected' : ''}>${t}</option>`).join(''); $('ap-end').innerHTML = times30.map(t => `<option ${t === '20:00' ? 'selected' : ''}>${t}</option>`).join('');
+  const monthRange = () => { const f = month + '-01', d = D(f); d.setMonth(d.getMonth() + 1); d.setDate(0); return [f, key(d)]; };
+  const drawWho = ts => { $('who').innerHTML = ts.filter(t => t.active).map(t => `<button data-id="${t.id}" aria-pressed="${String(t.id) === String(cur)}">${esc(t.name)}</button>`).join('') || '<span class="muted">先在下面新增治療師</span>';
+    $('who').querySelectorAll('button').forEach(b => b.onclick = () => { cur = b.dataset.id; selected.clear(); drawWho(ts); drawMonth().catch(fail); }); };
+  const drawMonth = async () => {
+    const [from, to] = monthRange(); $('m-title').textContent = month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月';
+    if (!cur) { $('mcal').innerHTML = '<div class="muted" style="grid-column:1/-1;padding:20px 0">請先揀治療師。</div>'; $('apply').hidden = true; return; }
+    days = (await api('/admin/api/therapists/' + cur + '/days?from=' + from + '&to=' + to)).days;
+    const td = today(), lead = (D(from).getDay() + 6) % 7;
+    $('mcal').innerHTML = ['一', '二', '三', '四', '五', '六', '日'].map(w => `<div class="wd">週${w}</div>`).join('') + '<div class="dc blank"></div>'.repeat(lead) + days.map(d => { const on = !!d.start && !d.timeOff, past = d.day < td; return `<div class="dc ${on ? 'on' : ''} ${d.override ? 'ov' : ''} ${selected.has(d.day) ? 'sel' : ''} ${past ? 'past' : ''} ${d.day === td ? 'today' : ''}" data-d="${d.day}"><b>${Number(d.day.slice(8))}</b>${d.timeOff ? '休假' : on ? d.start + ' – ' + d.end : '休息'}</div>`; }).join('');
+    $('mcal').querySelectorAll('.dc[data-d]').forEach(c => c.onclick = () => { if (c.classList.contains('past')) return; const d = c.dataset.d; selected.has(d) ? selected.delete(d) : selected.add(d); c.classList.toggle('sel', selected.has(d)); updApply(); });
+    updApply();
+  };
+  const updApply = () => { $('apply').hidden = selected.size === 0; $('sel-n').textContent = selected.size; };
+  const pick = f => { const td = today(); selected.clear(); days.forEach(d => { if (d.day >= td && f(D(d.day).getDay())) selected.add(d.day); }); $('mcal').querySelectorAll('.dc[data-d]').forEach(c => c.classList.toggle('sel', selected.has(c.dataset.d))); updApply(); };
+  $('sel-all').onclick = () => pick(() => true); $('sel-wd').onclick = () => pick(w => w >= 1 && w <= 5); $('sel-we').onclick = () => pick(w => w === 0 || w === 6); $('sel-none').onclick = () => pick(() => false);
+  const apply = body => api('/admin/api/therapists/' + cur + '/days', { method: 'PUT', body: { days: [...selected], ...body } }).then(r => { toast('已更新 ' + r.count + ' 日'); selected.clear(); META = null; drawMonth(); }).catch(fail);
+  $('ap-on').onclick = () => { if (tToM($('ap-end').value) <= tToM($('ap-start').value)) return toast('結束時間要晚於開始時間'); apply({ start: $('ap-start').value, end: $('ap-end').value }); };
+  $('ap-off').onclick = () => apply({ off: true }); $('ap-reset').onclick = () => apply({ reset: true });
+  $('m-prev').onclick = () => { const d = D(month + '-01'); d.setMonth(d.getMonth() - 1); month = key(d).slice(0, 7); selected.clear(); drawMonth().catch(fail); };
+  $('m-next').onclick = () => { const d = D(month + '-01'); d.setMonth(d.getMonth() + 1); month = key(d).slice(0, 7); selected.clear(); drawMonth().catch(fail); };
   const times = (() => { const a = []; for (let m = 7 * 60; m <= 23 * 60; m += 30) a.push(mToT(m)); return a; })();
   const sel = (id, v, dis) => `<select id="${id}" ${dis ? 'disabled' : ''}>${times.map(t => `<option ${t === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const draw = async () => {
     const { therapists: ts } = await api('/admin/api/therapists');
+    if (!cur && ts.some(t => t.active)) cur = ts.find(t => t.active).id;
+    drawWho(ts); drawMonth().catch(fail);
     list.innerHTML = ts.map(t => `<section class="panel" data-id="${t.id}" style="${t.active ? '' : 'opacity:.6'}">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><label class="label" for="nm-${t.id}" style="margin:0">治療師名字</label><input id="nm-${t.id}" class="search tname" value="${esc(t.name)}" style="width:200px;font-size:16px">${t.active ? '' : '<span class="badge outline">已停用</span>'}</div>
         <div style="display:flex;gap:8px"><button class="btn sec sm rename">儲存名字</button><button class="btn ghost sm toggle">${t.active ? '停用' : '啟用'}</button></div></div>
