@@ -854,7 +854,13 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       if ((body.date && body.time) || body.minutes || body.roomId) moved = await moveBooking(b, { date: body.date, time: body.time, minutes: body.minutes, roomId: body.roomId }, actor, { staff: true });
       if (body.status === 'cancelled') await cancelBooking(b, actor, { staff: true });
       else if (body.status === 'completed' || body.status === 'no_show') { if (b.status !== 'confirmed') throw bad('not_confirmed'); await db.q('update bookings set status=$1 where id=$2', [body.status, b.id]); await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, body.status, actor]); }
-      if ('payment' in body || 'amount' in body) await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [body.payment ?? null, body.amount != null ? Number(body.amount) : null, b.id]);
+      if ('payment' in body || 'amount' in body) {
+        const pm = body.payment ?? null; if (pm != null && !['cash', 'card_in_store', 'payme', 'fps', 'online', 'complimentary', 'unpaid', 'pack'].includes(pm)) throw bad('bad_payment');
+        if (pm === 'pack' && b.payment !== 'pack') throw bad('use_pack_booking');
+        const amt = pm === 'complimentary' || pm === 'pack' ? 0 : body.amount != null ? Math.max(0, Number(body.amount) || 0) : null;
+        await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [pm, amt, b.id]);
+        await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'payment_changed', actor, { from: { payment: b.payment, amount: b.amount }, to: { payment: pm || b.payment, amount: amt ?? b.amount } }]);
+      }
       return json(res, 200, { booking: bookingOut(await getBooking(b.id)), therapistDropped: !!(moved && moved.therapistDropped) });
     }
     if (p === '/admin/api/customers' && req.method === 'POST') {
