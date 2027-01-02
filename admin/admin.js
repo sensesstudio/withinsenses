@@ -36,7 +36,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
   return j;
 }
-const ERR = { customer_required: '請填姓名及電話（至少 8 位數字）', bad_email: '電郵格式不正確', room_taken: '該房間／床位此時段已被佔用，請選另一個', last_room: '至少要保留一個房間或床位', forbidden: '你的帳戶沒有此權限', bad_username: '登入名只可用英文、數字、點、底線或連字號（2 至 30 位）', bad_role: '角色不正確', weak_password: '密碼至少 8 位', username_taken: '登入名已被使用', wrong_password: '現時密碼不正確', self_demote: '不能把自己的角色降級', self_disable: '不能停用自己的帳戶', last_owner: '至少要保留一個老闆帳戶', env_account: '此帳戶由 Railway 變數設定，請在資料庫建立帳戶後再改密碼', pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const ERR = { mindbody_not_configured: 'Mindbody 未設定：請在 Railway 加入 MINDBODY_API_KEY、MINDBODY_SITE_ID、MINDBODY_STAFF_USER、MINDBODY_STAFF_PASS', import_running: '已有匯入在進行中', customer_required: '請填姓名及電話（至少 8 位數字）', bad_email: '電郵格式不正確', room_taken: '該房間／床位此時段已被佔用，請選另一個', last_room: '至少要保留一個房間或床位', forbidden: '你的帳戶沒有此權限', bad_username: '登入名只可用英文、數字、點、底線或連字號（2 至 30 位）', bad_role: '角色不正確', weak_password: '密碼至少 8 位', username_taken: '登入名已被使用', wrong_password: '現時密碼不正確', self_demote: '不能把自己的角色降級', self_disable: '不能停用自己的帳戶', last_owner: '至少要保留一個老闆帳戶', env_account: '此帳戶由 Railway 變數設定，請在資料庫建立帳戶後再改密碼', pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
 const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
 let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
 const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
@@ -593,5 +593,25 @@ function staff() {
   if (me.env) $('pwnote').textContent = '你目前用 Railway 變數的帳戶登入，密碼在 Railway 改。建議先在左邊為自己建立老闆帳戶。';
   draw().catch(fail);
 }
-return { calendar, clients, client, therapists, payments, packs, pricing, notifications, reports, staff };
+/* ---------- Mindbody 匯入 ---------- */
+function mindbody() {
+  const when = s => s ? md(key(new Date(s))) + ' ' + pad(new Date(s).getHours()) + ':' + pad(new Date(s).getMinutes()) : '—';
+  const sumText = o => o && o.customers ? `客人 +${o.customers.created}/更新 ${o.customers.updated} · 套票 +${o.packs.created}/更新 ${o.packs.updated}${o.packs.unmatched ? '/對不上 ' + o.packs.unmatched : ''} · 預約 +${o.bookings.created}/更新 ${o.bookings.updated}${o.bookings.noRoom ? '/未分配資源 ' + o.bookings.noRoom : ''} · 治療師 +${o.therapists.created}${o.errors && o.errors.length ? ' · 錯誤 ' + o.errors.length : ''}` : o && o.error ? '失敗：' + o.error : '';
+  let timer = null;
+  const draw = async () => {
+    const r = await api('/admin/api/mindbody/status');
+    $('mb-status').textContent = r.configured ? `已設定（Site ID ${r.siteId}）。${r.running ? '匯入進行中…' : ''}` : '未設定。請在 Railway 的 Variables 加入 MINDBODY_API_KEY、MINDBODY_SITE_ID、MINDBODY_STAFF_USER、MINDBODY_STAFF_PASS，再重新部署。';
+    $('mb-dry').disabled = $('mb-run').disabled = !r.configured || !!r.running;
+    const cur = r.runs[0];
+    if (cur) { $('mb-log').style.display = cur.log ? '' : 'none'; $('mb-log').textContent = cur.log; const o = cur.summary || {};
+      $('mb-summary').innerHTML = o.customers ? [['客人', `+${o.customers.created} · 更新 ${o.customers.updated}`], ['套票', `+${o.packs.created} · 更新 ${o.packs.updated}`], ['預約', `+${o.bookings.created} · 更新 ${o.bookings.updated}`], ['治療師', `+${o.therapists.created} · 對應 ${o.therapists.matched}`]].map(([k, v]) => `<div class="tile"><div>${k}${cur.dryRun ? '（預覽）' : ''}</div><div style="font-size:20px">${v}</div></div>`).join('') + (o.errors && o.errors.length ? `<p class="warnp" style="flex-basis:100%">${o.errors.map(esc).join('<br>')}</p>` : '') : ''; }
+    $('mb-runs').innerHTML = r.runs.map(x => `<tr><th scope="row">${when(x.startedAt)}</th><td>${x.dryRun ? '預覽' : '正式匯入'}</td><td>${esc(x.actor.replace('staff:', ''))}</td><td class="${x.status === 'done' ? 'ok' : x.status === 'failed' ? 'warn' : 'muted'}">${{ running: '進行中', done: '完成', failed: '失敗' }[x.status]}</td><td class="muted" style="white-space:normal;font-size:12px">${esc(sumText(x.summary))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">未匯入過。</td></tr>';
+    if (r.running) { clearTimeout(timer); timer = setTimeout(() => draw().catch(fail), 2000); }
+  };
+  const start = dryRun => api('/admin/api/mindbody/import', { method: 'POST', body: { dryRun, since: $('mb-since').value || null } }).then(() => { toast(dryRun ? '預覽開始' : '匯入開始'); draw(); }).catch(fail);
+  $('mb-dry').onclick = () => start(true);
+  $('mb-run').onclick = () => { if (confirm('正式匯入會把 Mindbody 的客人、套票餘額及預約寫入此系統。已對應的資料會更新。繼續？')) start(false); };
+  draw().catch(fail);
+}
+return { calendar, clients, client, therapists, payments, packs, pricing, notifications, reports, staff, mindbody };
 })();

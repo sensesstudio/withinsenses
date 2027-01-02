@@ -2,6 +2,7 @@
 const db = require('./db');
 const stripe = require('./stripe');
 const mail = require('./mail');
+const mindbody = require('./mindbody');
 
 const HK = '+08:00';
 const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -70,6 +71,8 @@ async function freeRooms(start, end, { ignoreBookingId = null, ignoreCheckoutId 
       and not exists (select 1 from checkouts co where co.room_id=r.id and co.kind='booking' and co.status='pending' and co.hold_expires_at > now() and co.starts_at < $2 and co.ends_at > $1 and ($4::bigint is null or co.id <> $4))
       order by r.sort, r.id`, [start, end, ignoreBookingId, ignoreCheckoutId])).rows;
 }
+const IMPORT = { running: null };
+const pickRoomFree = (start, end) => pickRoom(start, end);
 /** 揀房：指定了就檢查該房有空，否則按次序揀第一間有空的。沒有就回傳 null。*/
 async function pickRoom(start, end, { preferred = null, ignoreBookingId = null, ignoreCheckoutId = null } = {}) {
   const free = await freeRooms(start, end, { ignoreBookingId, ignoreCheckoutId });
@@ -531,9 +534,29 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
     else if (/^\/admin\/api\/(purchases|checkouts)/.test(p)) need('payments');
     else if (/^\/admin\/api\/reports/.test(p)) need('reports');
     else if (/^\/admin\/api\/staff(\/|$)/.test(p) && !/^\/admin\/api\/staff\/me/.test(p)) need('staff');
+    else if (/^\/admin\/api\/mindbody/.test(p)) need('staff');
     else if (/^\/admin\/api\/therapists(\/\d+|$)/.test(p) && req.method !== 'GET') need('therapists');
     else if (/^\/admin\/api\/emails/.test(p)) need('notifications');
     let m;
+    /* ---- Mindbody 匯入 ---- */
+    if (p === '/admin/api/mindbody/status') {
+      const runs = (await db.q(`select id, started_at, finished_at, dry_run, actor, status, summary, log from import_runs where source='mindbody' order by id desc limit 10`)).rows;
+      return json(res, 200, { configured: mindbody.isConfigured(), siteId: process.env.MINDBODY_SITE_ID || '', running: IMPORT.running, runs: runs.map(r => ({ id: r.id, startedAt: r.started_at, finishedAt: r.finished_at, dryRun: r.dry_run, actor: r.actor, status: r.status, summary: r.summary, log: r.log })) });
+    }
+    if (p === '/admin/api/mindbody/import' && req.method === 'POST') {
+      if (!mindbody.isConfigured()) throw bad('mindbody_not_configured');
+      if (IMPORT.running) throw bad('import_running');
+      const b = await readJson(req); const dryRun = !!b.dryRun, since = isDate(b.since) ? b.since : null;
+      const run = (await db.q('insert into import_runs (source, dry_run, actor) values ($1,$2,$3) returning id', ['mindbody', dryRun, actor])).rows[0];
+      IMPORT.running = run.id; let logText = '';
+      const log = line => { logText += `[${hkTime(new Date())}] ${line}\n`; db.q('update import_runs set log=$1 where id=$2', [logText, run.id]).catch(() => {}); };
+      const pickRoom = (s0, e0) => pickRoomFree(s0, e0);
+      mindbody.runImport({ dryRun, since, log, pickRoom })
+        .then(summary => db.q(`update import_runs set status='done', finished_at=now(), summary=$1 where id=$2`, [JSON.stringify(summary), run.id]))
+        .catch(e => { log('失敗：' + e.message); return db.q(`update import_runs set status='failed', finished_at=now(), summary=$1 where id=$2`, [JSON.stringify({ error: e.message }), run.id]); })
+        .finally(() => { IMPORT.running = null; });
+      return json(res, 202, { id: run.id });
+    }
     /* ---- 員工帳戶 ---- */
     if (p === '/admin/api/staff/me') {
       if (req.method === 'POST') { // 改自己密碼

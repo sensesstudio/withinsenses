@@ -109,6 +109,20 @@ Workspace 管理員如關閉了 App passwords，要在 admin.google.com → Secu
 未設定之前電郵只會記錄不會寄出；客戶檔案的「電郵通知」一欄可預覽及重寄。Gmail 每日上限約 2,000 封。
 如不想與 Stripe 自己的收據重複，在 Stripe → Settings → Emails 關閉「Successful payments」。
 
+## Mindbody 匯入
+
+後台 `/admin/mindbody`（只限老闆）可以從 Mindbody Public API v6 匯入客人、套票餘額、預約紀錄及治療師。以 Mindbody 編號對應，重複執行只會更新；同電話（尾 8 位）或同電郵的客人會合併到現有檔案。套票以名稱內的分鐘數（例如「60 min」）對應療程，對不上的會在記錄內列出。
+
+Railway Variables：
+
+| 變數 | 內容 |
+|---|---|
+| `MINDBODY_API_KEY` | Mindbody 開發者帳戶的 API Key（要在 Mindbody 內為你的分店啟用） |
+| `MINDBODY_SITE_ID` | 分店的 Site ID（數字） |
+| `MINDBODY_STAFF_USER` / `MINDBODY_STAFF_PASS` | 一個有查看客人及預約權限的 Mindbody 員工帳戶，用來取得 user token |
+
+先按「預覽」看數量，再「正式匯入」。進度和結果在同一頁。
+
 ## 後台員工帳戶
 
 員工帳戶存在資料庫，在 `/admin/staff` 管理（只有老闆角色可用）。三種角色：

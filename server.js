@@ -74,8 +74,8 @@ function adminPage(file, me) {
   return tpl.replace(/\{\{user\}\}/g, esc(me.name || me.u)).replace('</head>', `<script>window.WS_ME=${JSON.stringify(who).replace(/</g, '\\u003c')}</script></head>`);
 }
 // 後台頁面所需權限
-const PAGE_PERM = { '/admin': 'calendar', '/admin/clients': 'clients', '/admin/therapists': 'therapists', '/admin/payments': 'payments', '/admin/packs': 'packs', '/admin/pricing': 'pricing', '/admin/reports': 'reports', '/admin/notifications': 'notifications', '/admin/staff': 'staff' };
-const PAGE_FILE = { '/admin': 'calendar.html', '/admin/clients': 'clients.html', '/admin/therapists': 'therapists.html', '/admin/payments': 'payments.html', '/admin/packs': 'packs.html', '/admin/pricing': 'pricing.html', '/admin/reports': 'reports.html', '/admin/notifications': 'notifications.html', '/admin/staff': 'staff.html' };
+const PAGE_PERM = { '/admin': 'calendar', '/admin/clients': 'clients', '/admin/therapists': 'therapists', '/admin/payments': 'payments', '/admin/packs': 'packs', '/admin/pricing': 'pricing', '/admin/reports': 'reports', '/admin/notifications': 'notifications', '/admin/staff': 'staff', '/admin/mindbody': 'staff' };
+const PAGE_FILE = { '/admin': 'calendar.html', '/admin/clients': 'clients.html', '/admin/therapists': 'therapists.html', '/admin/payments': 'payments.html', '/admin/packs': 'packs.html', '/admin/pricing': 'pricing.html', '/admin/reports': 'reports.html', '/admin/notifications': 'notifications.html', '/admin/staff': 'staff.html', '/admin/mindbody': 'mindbody.html' };
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const api = createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_DAYS, origin, staffAuth });
