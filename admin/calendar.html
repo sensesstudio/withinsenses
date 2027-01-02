@@ -33,13 +33,14 @@
         <div class="serif" id="range" style="font-size:22px;color:var(--espresso);white-space:nowrap"></div>
         <button class="rnd" id="next" aria-label="下一週"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
       </div>
-      <div class="seg"><button aria-pressed="false" disabled title="尚未製作">日</button><button aria-pressed="true">週</button></div>
+      <div class="seg" id="view"><button aria-pressed="true" data-v="week">週</button><button aria-pressed="false" data-v="list">列表</button></div>
       <button class="btn" id="new">新增預約</button>
     </div>
   </div>
   <div class="stats"><div class="stat"><b id="n-week">0</b><span>本週預約</span></div><div class="stat"><b id="n-today">0</b><span>今日預約</span></div><div class="stat"><b class="warn" id="n-un">0</b><span>未編配治療師</span></div></div>
   <div class="grid2">
     <div class="panel cal-wrap"><div class="cal-grid" id="grid"></div>
+      <div id="list" hidden style="overflow-x:auto"></div>
       <div class="legend" id="legend"></div></div>
     <aside class="side-panel" id="detail" aria-label="已選預約"></aside>
   </div>
