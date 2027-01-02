@@ -522,7 +522,7 @@ function pricing() {
 /* ---------- 通知紀錄 ---------- */
 function notifications() {
   const rows = $('rows'), q = $('q'), kind = $('kind'), status = $('status'), tiles = $('tiles'); let t;
-  const KIND = { confirmed: '預約確認', rescheduled: '改期', cancelled: '取消', receipt_pack: '套票收據' }, ST = { sent: ['已寄出', 'ok'], failed: ['寄送失敗', 'warn'], skipped: ['未寄出', 'muted'], pending: ['處理中', 'muted'] };
+  const KIND = { confirmed: '預約確認', rescheduled: '改期', cancelled: '取消', receipt_pack: '套票收據', test: '測試' }, ST = { sent: ['已寄出', 'ok'], failed: ['寄送失敗', 'warn'], skipped: ['未寄出', 'muted'], pending: ['處理中', 'muted'] };
   const when = s => { const d = new Date(s); return md(key(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
   const draw = async () => {
     const r = await api('/admin/api/emails?kind=' + kind.value + '&status=' + status.value + '&q=' + encodeURIComponent(q.value.trim()));
@@ -533,6 +533,8 @@ function notifications() {
     rows.querySelectorAll('.rs').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/emails/' + b.dataset.id + '/resend', { method: 'POST' }).then(r => { toast({ sent: '已寄出', failed: '寄送失敗', skipped: 'SMTP 未設定' }[r.status] || r.status); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
   };
   q.oninput = () => { clearTimeout(t); t = setTimeout(() => draw().catch(fail), 250); }; kind.onchange = status.onchange = () => draw().catch(fail);
+  $('mailtest').onsubmit = ev => { ev.preventDefault(); const btn = ev.target.querySelector('button'); btn.disabled = true; $('mt-result').textContent = '寄出中…';
+    api('/admin/api/emails/test', { method: 'POST', body: { to: $('mt-to').value } }).then(r => { $('mt-result').textContent = r.status === 'sent' ? '已寄出（寄件者 ' + r.from + '），請檢查收件箱及垃圾郵件。' : r.status === 'skipped' ? 'SMTP 未設定，未寄出。' : '寄送失敗：' + (r.error || ''); draw(); }).catch(fail).finally(() => btn.disabled = false); };
   draw().catch(fail);
 }
 

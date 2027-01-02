@@ -32,6 +32,7 @@
       <input class="search" id="q" placeholder="搜尋客人、電郵或主旨" style="width:240px"></div></div>
   <div style="margin-top:20px;display:flex;flex-wrap:wrap;gap:14px" id="tiles"></div>
   <p class="note" id="mailstatus" style="font-size:13px;margin-top:14px"></p>
+  <form id="mailtest" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input class="search" id="mt-to" type="email" placeholder="寄測試電郵到…" required style="width:260px"><button class="btn sec sm" type="submit">寄測試電郵</button><span class="muted" id="mt-result" style="font-size:12px"></span></form>
   <div class="panel" style="margin-top:20px;overflow-x:auto"><table class="t"><thead><tr><th scope="col">時間</th><th scope="col">客人</th><th scope="col">種類</th><th scope="col">主旨</th><th scope="col">收件</th><th scope="col">狀態</th><th scope="col"></th></tr></thead><tbody id="rows"></tbody></table></div>
   <section class="panel" style="margin-top:24px"><h2>WhatsApp 提醒</h2>
     <p class="note" style="font-size:13px;margin-top:8px">規格要求預約前一天經 WhatsApp 提醒客人。這需要申請 WhatsApp Business API（Meta 官方或 Twilio 等服務商），有月費及審批，尚未接駁。接駁後這裡會設定提醒時間、訊息內容及每個提醒的發送狀態。暫時請員工按預約日曆人手發送。</p></section>

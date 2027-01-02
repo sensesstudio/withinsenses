@@ -625,6 +625,15 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const sums = (await db.q(`select status, count(*)::int as n from emails where created_at > now() - interval '30 days' group by 1`)).rows;
       return json(res, 200, { emails: rows.map(e => ({ id: e.id, kind: e.kind, to: e.to_email, subject: e.subject, status: e.status, error: e.error, createdAt: e.created_at, sentAt: e.sent_at, bookingRef: e.booking_ref, customer: e.customer_name, customerId: e.customer_id })), configured: mail.isConfigured(), sums: Object.fromEntries(sums.map(r => [r.status, r.n])) });
     }
+    if (p === '/admin/api/emails/test' && req.method === 'POST') {
+      const b = await readJson(req); const to = String(b.to || '').trim(); if (!emailOk(to)) throw bad('bad_email');
+      const location = await setting('location');
+      const html = mail.layout({ origin: PUBLIC_ORIGIN, logoUrl: PUBLIC_ORIGIN + '/logo.png', location, glyph: 'check', title: '測試電郵', intro: '這是由 Within Senses 後台寄出的測試電郵。收到代表電郵設定正確。',
+        rows: [['寄件者', mail.esc(process.env.MAIL_FROM || '')], ['寄出時間', mail.esc(hkDate(new Date()) + ' ' + hkTime(new Date()))], ['寄出者', mail.esc(me.name || me.u)]], note: '客人的確認、改期、取消及套票收據電郵都會以同一設定寄出。', buttons: [] });
+      const r = await db.q('insert into emails (kind, to_email, subject, html) values ($1,$2,$3,$4) returning id', ['test', to, '測試電郵 · Within Senses', html]);
+      const status = await deliverEmail(r.rows[0].id); const row = (await db.q('select error from emails where id=$1', [r.rows[0].id])).rows[0];
+      return json(res, 200, { status, error: row.error, from: process.env.MAIL_FROM || '' });
+    }
     if ((m = /^\/admin\/api\/emails\/(\d+)\/resend$/.exec(p)) && req.method === 'POST') {
       return json(res, 200, { status: await deliverEmail(m[1]) });
     }
