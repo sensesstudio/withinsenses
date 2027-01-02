@@ -319,8 +319,13 @@ function therapists() {
   const times30 = (() => { const a = []; for (let m = 6 * 60; m <= 24 * 60; m += 30) a.push(mToT(m)); return a; })();
   $('ap-start').innerHTML = times30.map(t => `<option ${t === '11:00' ? 'selected' : ''}>${t}</option>`).join(''); $('ap-end').innerHTML = times30.map(t => `<option ${t === '20:00' ? 'selected' : ''}>${t}</option>`).join('');
   const monthRange = () => { const f = month + '-01', d = D(f); d.setMonth(d.getMonth() + 1); d.setDate(0); return [f, key(d)]; };
-  const drawWho = ts => { $('who').innerHTML = ts.filter(t => t.active).map(t => `<button data-id="${t.id}" aria-pressed="${String(t.id) === String(cur)}"><i aria-hidden="true">${esc((t.name || '?').trim()[0])}</i>${esc(t.name)}</button>`).join('') || '<span class="muted">先在右上角輸入名字新增治療師</span>';
-    $('who').querySelectorAll('button').forEach(b => b.onclick = () => { cur = b.dataset.id; selected.clear(); drawWho(ts); drawMonth().catch(fail); }); };
+  const drawWho = ts => { const me = ts.find(t => String(t.id) === String(cur));
+    $('who').innerHTML = ts.filter(t => t.active).map(t => `<button data-id="${t.id}" aria-pressed="${String(t.id) === String(cur)}"><i aria-hidden="true">${esc((t.name || '?').trim()[0])}</i>${esc(t.name)}</button>`).join('') || '<span class="muted">先在右上角輸入名字新增治療師</span>';
+    if (me) $('who').insertAdjacentHTML('beforeend', `<span class="renamer" id="renamer"><button class="btn ghost sm" id="rn-open">改名</button><span id="rn-form" hidden><input class="search" id="rn-name" value="${esc(me.name)}" style="width:180px" aria-label="治療師名字"><button class="btn sm" id="rn-save">儲存</button><button class="btn ghost sm" id="rn-x">取消</button></span></span>`);
+    $('who').querySelectorAll('button[data-id]').forEach(b => b.onclick = () => { cur = b.dataset.id; selected.clear(); drawWho(ts); drawMonth().catch(fail); });
+    if (me) { $('rn-open').onclick = () => { $('rn-open').hidden = true; $('rn-form').hidden = false; $('rn-name').focus(); $('rn-name').select(); }; $('rn-x').onclick = () => drawWho(ts);
+      const save = () => { const name = $('rn-name').value.trim(); if (!name) return toast('請輸入名字'); if (name === me.name) return drawWho(ts); api('/admin/api/therapists/' + me.id, { method: 'PATCH', body: { name } }).then(() => { toast('已改名為 ' + name); META = null; draw(); }).catch(fail); };
+      $('rn-save').onclick = save; $('rn-name').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); save(); } if (ev.key === 'Escape') drawWho(ts); }; } };
   const drawMonth = async () => {
     const [from, to] = monthRange(); $('m-title').textContent = month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月';
     if (!cur) { $('mcal').innerHTML = '<div class="muted" style="grid-column:1/-1;padding:20px 0">請先揀治療師。</div>'; $('apply').hidden = true; return; }
