@@ -32,8 +32,12 @@ async function packsOf(customerId) {
   return (await db.q(`select p.id, p.ref, p.total, p.remaining, p.price, p.purchased_at, p.expires_at, s.minutes, s.area from packs p join services s on s.id=p.service_id where p.customer_id=$1 order by p.purchased_at desc`, [customerId])).rows
     .map(p => ({ id: p.id, ref: p.ref, total: p.total, remaining: p.remaining, price: p.price, minutes: p.minutes, area: p.area, purchasedAt: p.purchased_at, expiresAt: p.expires_at }));
 }
-const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, source: b.source, createdAt: b.created_at });
-const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name as customer_name, c.phone as customer_phone from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id`;
+const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, source: b.source, createdBy: b.created_by || null, email: b.customer_email || '', emailConfirmedAt: b.email_confirmed_at || null, whatsappConfirmedAt: b.whatsapp_confirmed_at || null, createdAt: b.created_at });
+const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name as customer_name, c.phone as customer_phone, c.email as customer_email,
+  (select coalesce(st.name, replace(ev.actor, 'staff:', '')) from booking_events ev left join staff st on st.username = replace(ev.actor, 'staff:', '') where ev.booking_id=b.id and ev.kind='created' and ev.actor like 'staff:%' limit 1) as created_by,
+  (select max(em.sent_at) from emails em where em.booking_id=b.id and em.kind='confirmed' and em.status='sent') as email_confirmed_at,
+  (select max(ev.created_at) from booking_events ev where ev.booking_id=b.id and ev.kind='whatsapp_confirmation') as whatsapp_confirmed_at
+  from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id`;
 
 /** 某日每位當值治療師的可用區間（以當日 00:00 起計的分鐘）。*/
 async function therapistWindows(date) {
@@ -279,8 +283,8 @@ const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const mdw = d => { const [y, m, dd] = d.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, dd, 12)); return `${m}月${dd}日（${WD[dt.getUTCDay()]}）`; };
 const ymdHK = d => { const [y, m, dd] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${dd} 日`; };
 const money = n => '$' + Number(n || 0).toLocaleString('en-US');
-const PAY_LABEL = { online: '網上付款（Stripe）', pack: '套票扣減 1 次', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '到店付款' };
-const paidLabel = b => b.payment === 'pack' ? '套票扣減 1 次' : b.payment === 'unpaid' ? '到店付款 · ' + money(b.amount) : money(b.amount) + (PAY_LABEL[b.payment] ? ' · ' + PAY_LABEL[b.payment] : '');
+const PAY_LABEL = { online: '網上付款（Stripe）', pack: '套票扣減 1 次', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '到店付款', complimentary: 'Complimentary · 免費' };
+const paidLabel = b => b.payment === 'pack' ? '套票扣減 1 次' : b.payment === 'complimentary' ? 'Complimentary · 免費' : b.payment === 'unpaid' ? '到店付款 · ' + money(b.amount) : money(b.amount) + (PAY_LABEL[b.payment] ? ' · ' + PAY_LABEL[b.payment] : '');
 const gcal = (b, title) => { const f = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, ''); return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${f(b.starts_at)}/${f(b.ends_at)}&location=${encodeURIComponent("Senses Studio, 18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui")}`; };
 
 /** 組成並寄出一封通知；先記錄在 emails 表，寄出後更新狀態。永不拋錯（通知失敗不應令預約失敗）。*/
@@ -604,7 +608,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const out = rows.map(r => ({ at: r.at, channel: r.channel, kind: r.kind, status: r.status, amount: r.amount, priceKind: r.price_kind, minutes: r.minutes, area: r.area, packTotal: r.pack_total, date: r.starts_at ? hkDate(r.starts_at) : null, time: r.starts_at ? hkTime(r.starts_at) : null,
         customerId: r.customer_id, customer: r.customer_name, phone: r.customer_phone, email: r.customer_email, ref: r.ref, method: r.method, stripe: r.stripe, checkoutId: r.checkout_id }));
       if (p.endsWith('.csv')) {
-        const ST = { pending: '付款中', paid: '已付款', expired: '已過期', failed: '失敗', refunded: '已退款', cancelled: '已取消' }, ME = { online: '網上付款 (Stripe)', pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款' };
+        const ST = { pending: '付款中', paid: '已付款', expired: '已過期', failed: '失敗', refunded: '已退款', cancelled: '已取消' }, ME = { online: '網上付款 (Stripe)', pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', complimentary: 'Complimentary' };
         const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
         const head = ['日期', '時間', '客人', '電話', '電郵', '項目', '療程分鐘', '預約日期', '預約時間', '金額 (HKD)', '付款方式', '狀態', '編號', 'Stripe 付款編號'];
         const lines = out.map(r => [hkDate(r.at), hkTime(r.at), r.customer, r.phone, r.email, r.kind === 'pack' ? `${r.minutes} 分鐘 ${r.packTotal} 次套票` : `${r.minutes} 分鐘 ${r.area}` + (r.priceKind === 'first' ? '（首次體驗價）' : ''), r.minutes, r.date || '', r.time || '', r.amount, ME[r.method] || r.method, ST[r.status] || r.status, r.ref || '', r.stripe || ''].map(cell).join(','));
@@ -766,9 +770,24 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
         customerId = existing ? existing.id : (await db.q('insert into customers (name, phone, email) values ($1,$2,$3) returning id', [name, phone, email])).rows[0].id;
       }
       if (!isDate(b.date) || !isTime(b.time)) throw bad('bad_slot');
-      const payment = String(b.payment || 'unpaid'), amount = payment === 'pack' ? 0 : Math.max(0, Number(b.amount) || 0);
+      const payment = String(b.payment || 'unpaid'), amount = payment === 'pack' || payment === 'complimentary' ? 0 : Math.max(0, Number(b.amount) || 0);
       const id = await createBooking({ customerId, minutes: Number(b.minutes), date: b.date, time: b.time, payment, amount, therapistId: b.therapistId ? Number(b.therapistId) : null, healthNotes: String(b.healthNotes || '').slice(0, 2000), source: 'staff', actor });
       return json(res, 201, { booking: bookingOut(await getBooking(id)) });
+    }
+    if ((m = /^\/admin\/api\/bookings\/(\d+)\/confirmation$/.exec(p)) && req.method === 'POST') {
+      const b = await getBooking(m[1]), body = await readJson(req);
+      if (body.channel === 'email') {
+        const customer = await customerById(b.customer_id); if (!emailOk(customer.email)) throw bad('no_email');
+        const id = await notify('confirmed', { customer, booking: b }); if (!id) throw new ApiError(500, 'email_failed');
+        const st = (await db.q('select status, error from emails where id=$1', [id])).rows[0];
+        await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'email_confirmation', actor, { emailId: id, status: st.status }]);
+        return json(res, 200, { status: st.status, error: st.error, booking: bookingOut(await getBooking(b.id)) });
+      }
+      if (body.channel === 'whatsapp') {
+        await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, 'whatsapp_confirmation', actor]);
+        return json(res, 200, { ok: true, booking: bookingOut(await getBooking(b.id)) });
+      }
+      throw bad('bad_channel');
     }
     if ((m = /^\/admin\/api\/bookings\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
       const b = await getBooking(m[1]); const body = await readJson(req);
@@ -812,7 +831,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const b = await readJson(req); const total = Number(b.total);
       const svc = (await db.q('select * from services where minutes=$1', [Number(b.minutes)])).rows[0];
       if (!svc || ![5, 10].includes(total)) throw bad('bad_pack');
-      const price = b.price != null ? Number(b.price) : (total === 5 ? svc.price_pack5 : svc.price_pack10);
+      const price = String(b.payment) === 'complimentary' ? 0 : b.price != null ? Number(b.price) : (total === 5 ? svc.price_pack5 : svc.price_pack10);
       const r = await db.q(`insert into packs (customer_id, service_id, total, remaining, price, payment, note, expires_at) values ($1,$2,$3,$3,$4,$5,$6,${packExpirySql('$7::int')}) returning id`, [m[1], svc.id, total, price || 0, String(b.payment || ''), String(b.note || '').slice(0, 500), PACK_MONTHS[total]]);
       await db.q('insert into pack_ledger (pack_id, delta, note, actor) values ($1,$2,$3,$4)', [r.rows[0].id, total, '購買套票', actor]);
       return json(res, 201, { packs: await packsOf(m[1]) });

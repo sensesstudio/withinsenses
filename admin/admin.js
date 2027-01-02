@@ -13,7 +13,7 @@ const addDays = (s, n) => { const x = D(s); x.setDate(x.getDate() + n); return k
 const md = s => { const d = D(s); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; };
 const mdw = s => md(s) + '（' + WD[D(s).getDay()] + '）';
 const ymd = s => { const d = new Date(s); return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日'; };
-const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', card: '信用卡（網上）', online: '網上付款（Stripe）', first: '首次體驗價' };
+const PAY = { pack: '套票扣減', cash: '現金', card_in_store: '店內刷卡', payme: 'PayMe', fps: 'FPS', unpaid: '未付款', complimentary: 'Complimentary（免費）', card: '信用卡（網上）', online: '網上付款（Stripe）', first: '首次體驗價' };
 const payLabel = b => (PAY[b.payment] || b.payment || '—') + (b.amount ? ' · ' + money(b.amount) : '');
 const STATUS = { confirmed: '已確認', completed: '已完成', cancelled: '已取消', no_show: '缺席' };
 const PM_ICON = {
@@ -24,8 +24,9 @@ const PM_ICON = {
   fps: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
   pack: '<svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM4 11h16M9 7V5a3 3 0 0 1 6 0v2"/></svg>',
   unpaid: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
+  complimentary: '<svg viewBox="0 0 24 24"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 7v14M12 7s-1.5-5-5-3 5 3 5 3zM12 7s1.5-5 5-3-5 3-5 3z"/></svg>',
 };
-const PM_LABEL = { online: '網上付款', card_in_store: '店內刷卡', cash: '現金', payme: 'PayMe', fps: 'FPS', pack: '套票', unpaid: '未付款' };
+const PM_LABEL = { complimentary: 'Complimentary', online: '網上付款', card_in_store: '店內刷卡', cash: '現金', payme: 'PayMe', fps: 'FPS', pack: '套票', unpaid: '未付款' };
 const pmChip = m => `<span class="pm" title="${PM_LABEL[m] || m}">${PM_ICON[m] || ''}${PM_LABEL[m] || m}</span>`;
 const $ = id => document.getElementById(id);
 async function api(path, opts = {}) {
@@ -46,6 +47,11 @@ let META = null; const meta = async () => META || (META = await api('/admin/api/
   const rb = document.getElementById('rolebadge'); if (rb) rb.textContent = '· ' + me.roleLabel; })();
 const today = () => { const d = new Date(); return key(d); };
 const monday = s => addDays(s, -((D(s).getDay() + 6) % 7));
+const whenShort = s => { const d = new Date(s); return md(key(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+/** WhatsApp 確認訊息連結：開啟 WhatsApp 並預填訊息，員工按發送即可 */
+const waLink = (e, M) => { let ph = String(e.phone || '').replace(/\D/g, ''); if (ph.length === 8) ph = '852' + ph;
+  const msg = `Senses Studio 預約確認\n\n${e.customer} 你好，你的預約已確認：\n\n預約編號：${e.ref}\n療程：${e.minutes} 分鐘 · ${e.area}\n日期：${mdw(e.date)}\n時間：${e.time} – ${e.end}\n地點：18/F, One Humphrey's, 1-2A Humphrey's Avenue, Tsim Sha Tsui (TST MTR Exit A2)\n\n預約時間 ${M.policy ? M.policy.cancelHours : 12} 小時前可免費改期或取消。如有任何問題，歡迎回覆此訊息。\n\nWithin Senses - Recovery Massage`;
+  return 'https://wa.me/' + ph + '?text=' + encodeURIComponent(msg); };
 const thClass = (b, meta) => b.therapistId ? 'T' + Math.max(0, meta.therapists.findIndex(t => String(t.id) === String(b.therapistId))) % 4 : 'none';
 const thColor = i => ['--blush', '--almond', '--sand', '--sage-bg'][i % 4];
 
@@ -187,14 +193,19 @@ function calendar() {
     const okTh = e.status === 'confirmed' ? await api('/admin/api/therapists/available?date=' + e.date + '&time=' + e.time + '&minutes=' + e.minutes).then(r => r.ids).catch(() => M.therapists.map(t => t.id)) : [];
     box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px"><div class="label">已選預約</div><span class="badge" ${e.status !== 'confirmed' ? 'style="background:var(--sand);color:var(--taupe)"' : ''}><i></i>${STATUS[e.status]}</span></div>
       <h2 class="serif" style="font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">${esc(e.customer)}</h2><div class="muted">${esc(e.phone)}</div>
-      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' : '網上預約']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' + (e.createdBy ? ' · ' + esc(e.createdBy) : '') : '網上預約（客人自行）']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
       <div class="sec"><div class="field"><label for="th">治療師</label><select id="th" ${e.status !== 'confirmed' ? 'disabled' : ''}><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}" ${String(t.id) === String(e.therapistId) ? 'selected' : ''} ${okTh.includes(t.id) || String(t.id) === String(e.therapistId) ? '' : 'disabled'}>${esc(t.name)}${okTh.includes(t.id) ? '' : '（不當值）'}</option>`).join('')}</select></div>
         ${e.therapistId || e.status !== 'confirmed' ? '' : '<p class="warnp">此預約尚未編配治療師。</p>'}</div>
       <div class="sec"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin-top:8px">${e.healthNotes ? esc(e.healthNotes) : '客人未有填寫。'}</p></div>
       ${e.status === 'confirmed' ? `<div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn sec sm" id="b-move">改期</button><button class="btn sec sm" id="b-done">已完成</button><button class="btn ghost sm" id="b-noshow">缺席</button><button class="btn ghost sm" id="b-cancel">取消預約</button></div>
       <p class="note">客人自行取消限預約 12 小時前；員工在此操作不受限制。取消會退回套票次數。</p>` : ''}
+      ${e.status === 'confirmed' ? `<div class="sec"><div class="label">發送確認</div>
+        <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"><a class="btn sec sm" id="b-wa" href="${waLink(e, M)}" target="_blank" rel="noopener" style="text-decoration:none">Send WhatsApp Confirmation</a><button class="btn sec sm" id="b-em" ${e.email ? '' : 'disabled title="客人沒有電郵"'}>Send e-mail confirmation</button></div>
+        <p class="note" style="font-size:12px;margin-top:8px">${e.whatsappConfirmedAt ? 'WhatsApp 已發 ' + whenShort(e.whatsappConfirmedAt) : 'WhatsApp 未發'} · ${e.emailConfirmedAt ? '電郵已寄 ' + whenShort(e.emailConfirmedAt) : e.email ? '電郵未寄' : '客人沒有電郵'}</p></div>` : ''}
       <a href="/admin/clients/${e.customerId}" class="ul" style="display:inline-block;margin-top:16px">查看客戶檔案</a>`;
     const patch = body => api('/admin/api/bookings/' + e.id, { method: 'PATCH', body }).then(draw).catch(fail);
+    if ($('b-wa')) { $('b-wa').onclick = () => { api('/admin/api/bookings/' + e.id + '/confirmation', { method: 'POST', body: { channel: 'whatsapp' } }).then(r => { sel = r.booking; drawDetail(); }).catch(() => {}); };
+      $('b-em').onclick = () => { $('b-em').disabled = true; api('/admin/api/bookings/' + e.id + '/confirmation', { method: 'POST', body: { channel: 'email' } }).then(r => { toast({ sent: '確認電郵已寄出', failed: '寄送失敗：' + (r.error || ''), skipped: 'SMTP 未設定，電郵只記錄未寄出' }[r.status] || r.status); sel = r.booking; drawDetail(); }).catch(e => { $('b-em').disabled = false; fail(e); }); }; }
     $('th').onchange = ev => patch({ therapistId: ev.target.value || null });
     if ($('b-move')) { $('b-move').onclick = () => { mode = 'move'; drawDetail(); }; $('b-done').onclick = () => patch({ status: 'completed' }); $('b-noshow').onclick = () => confirm('標記為缺席？') && patch({ status: 'no_show' });
       $('b-cancel').onclick = () => confirm(`取消 ${e.customer} ${mdw(e.date)} ${e.time} 的預約？`) && patch({ status: 'cancelled' }); }
@@ -217,7 +228,7 @@ function calendar() {
         <div class="field"><label for="n-date">日期</label><input id="n-date" type="date" value="${today()}" min="${today()}"></div>
         <div class="field"><label for="n-time">時間</label><select id="n-time"></select></div>
         <div class="field"><label for="n-th">治療師</label><select id="n-th"><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
-        <div class="field"><label for="n-pay">付款</label><select id="n-pay">${['cash', 'card_in_store', 'payme', 'fps', 'pack', 'unpaid'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
+        <div class="field"><label for="n-pay">付款</label><select id="n-pay">${['cash', 'card_in_store', 'payme', 'fps', 'pack', 'complimentary', 'unpaid'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
         <div class="field" id="n-amt-w"><label for="n-amt">金額（$）</label><input id="n-amt" type="number" min="0" step="1"></div>
         <div class="field"><label for="n-notes">健康及注意事項</label><textarea id="n-notes" style="height:70px"></textarea></div>
       </div>
@@ -227,7 +238,7 @@ function calendar() {
     const fillTh = async () => { if (!$('n-time').value) return; const ids = await api('/admin/api/therapists/available?date=' + $('n-date').value + '&time=' + $('n-time').value + '&minutes=' + svc().minutes).then(r => r.ids).catch(() => []); const keep = $('n-th').value; $('n-th').innerHTML = '<option value="">未編配</option>' + M.therapists.filter(t => ids.includes(t.id)).map(t => `<option value="${t.id}" ${String(t.id) === keep ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); };
     const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; await fillTh(); };
     $('n-time').onchange = fillTh;
-    const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; if (p !== 'pack') $('n-amt').value = s.single; };
+    const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; $('n-amt').value = p === 'pack' || p === 'complimentary' ? 0 : s.single; $('n-amt').readOnly = p === 'complimentary'; };
     $('n-svc').onchange = () => { fillTime(); fillAmt(); }; $('n-date').onchange = fillTime; $('n-pay').onchange = fillAmt;
     if (preSlot) { $('n-date').value = preSlot.date; }
     await fillTime(); fillAmt();
@@ -302,15 +313,15 @@ function client() {
             <div style="margin-top:10px;font-size:12px;line-height:1.7">${emails.map(e => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid var(--linen);padding:6px 0"><div style="min-width:0"><div style="color:var(--espresso);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.subject)}</div><div class="muted" style="font-size:11px">${md(key(new Date(e.createdAt)))} · ${{ sent: '已寄出', failed: '寄送失敗', skipped: '未寄出', pending: '處理中' }[e.status]}${e.error ? ' · ' + esc(e.error) : ''}</div></div><div style="display:flex;gap:4px;flex:none"><a class="btn ghost sm" href="/admin/api/emails/${e.id}/preview" target="_blank" rel="noopener">預覽</a><button class="btn ghost sm rs" data-id="${e.id}">${e.status === 'sent' ? '重寄' : '再試'}</button></div></div>`).join('') || '<span class="muted">未有電郵。</span>'}</div></section>
           <section class="panel"><div class="label">出售套票</div><div class="kvs" style="margin-top:14px"><div class="field"><label for="pk-svc">療程</label><select id="pk-svc">${M.services.map(s => `<option value="${s.minutes}">${s.label} · ${s.area}</option>`).join('')}</select></div>
             <div class="field"><label for="pk-n">次數</label><select id="pk-n"><option value="5">5 次</option><option value="10">10 次</option></select></div>
-            <div class="field"><label for="pk-pay">付款方式</label><select id="pk-pay">${['cash', 'card_in_store', 'payme', 'fps'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
+            <div class="field"><label for="pk-pay">付款方式</label><select id="pk-pay">${['cash', 'card_in_store', 'payme', 'fps', 'complimentary'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
             <div class="field"><label for="pk-price">金額（$）</label><input id="pk-price" type="number" min="0"></div></div>
             <button class="btn sm" id="pk-ok" style="margin-top:16px">記錄購買</button></section>
           <section class="panel"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin:8px 0 20px">${c.healthNotes ? esc(c.healthNotes) : '客人未有填寫。'}</p>
             <div class="field"><label for="memo">內部備註</label><textarea id="memo" placeholder="只有員工看到，例如偏好力度、舊患位置" style="height:150px">${esc(c.internalNotes)}</textarea></div><button class="btn sec sm" id="memo-ok" style="margin-top:12px">儲存備註</button>
             ${ledger.length ? `<div class="label" style="margin-top:24px">套票異動</div><div style="margin-top:8px;font-size:12px;color:var(--taupe);line-height:1.8">${ledger.slice(0, 12).map(l => `${md(key(new Date(l.created_at)))} · ${l.pack_ref} · ${l.delta > 0 ? '+' : ''}${l.delta} · ${esc(l.note)}${l.booking_ref ? ' · ' + l.booking_ref : ''}`).join('<br>')}</div>` : ''}</section>
         </div></div>`;
-    const pkPrice = () => { const s = M.services.find(x => String(x.minutes) === $('pk-svc').value); $('pk-price').value = $('pk-n').value === '5' ? s.pack5 : s.pack10; };
-    $('pk-svc').onchange = pkPrice; $('pk-n').onchange = pkPrice; pkPrice();
+    const pkPrice = () => { const s = M.services.find(x => String(x.minutes) === $('pk-svc').value); const free = $('pk-pay').value === 'complimentary'; $('pk-price').value = free ? 0 : $('pk-n').value === '5' ? s.pack5 : s.pack10; $('pk-price').readOnly = free; };
+    $('pk-svc').onchange = pkPrice; $('pk-n').onchange = pkPrice; $('pk-pay').onchange = pkPrice; pkPrice();
     m.querySelectorAll('.rs').forEach(b => b.onclick = () => { b.disabled = true; api('/admin/api/emails/' + b.dataset.id + '/resend', { method: 'POST' }).then(r => { toast({ sent: '已寄出', failed: '寄送失敗', skipped: 'SMTP 未設定' }[r.status] || r.status); draw(); }).catch(e => { b.disabled = false; fail(e); }); });
     $('pk-ok').onclick = () => api('/admin/api/customers/' + id + '/packs', { method: 'POST', body: { minutes: Number($('pk-svc').value), total: Number($('pk-n').value), payment: $('pk-pay').value, price: Number($('pk-price').value) } }).then(() => { toast('已記錄套票'); draw(); }).catch(fail);
     $('memo-ok').onclick = () => api('/admin/api/customers/' + id, { method: 'PATCH', body: { internalNotes: $('memo').value } }).then(() => toast('已儲存')).catch(fail);
