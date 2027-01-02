@@ -543,6 +543,16 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       const runs = (await db.q(`select id, started_at, finished_at, dry_run, actor, status, summary, log from import_runs where source='mindbody' order by id desc limit 10`)).rows;
       return json(res, 200, { configured: mindbody.isConfigured(), siteId: process.env.MINDBODY_SITE_ID || '', running: IMPORT.running, runs: runs.map(r => ({ id: r.id, startedAt: r.started_at, finishedAt: r.finished_at, dryRun: r.dry_run, actor: r.actor, status: r.status, summary: r.summary, log: r.log })) });
     }
+    if (p === '/admin/api/mindbody/test' && req.method === 'POST') {
+      if (!mindbody.isConfigured()) throw bad('mindbody_not_configured');
+      const mb = new mindbody.MindbodyClient(); const t0 = Date.now();
+      try {
+        const user = await mb.login();
+        const cl = await mb.request('GET', '/client/clients', { query: { limit: 1, offset: 0 } });
+        const total = cl.PaginationResponse ? cl.PaginationResponse.TotalResults : null;
+        return json(res, 200, { ok: true, user: `${user && user.FirstName || ''} ${user && user.LastName || ''}`.trim(), clients: total, ms: Date.now() - t0 });
+      } catch (e) { return json(res, 200, { ok: false, error: e.message, status: e.status || null }); }
+    }
     if (p === '/admin/api/mindbody/import' && req.method === 'POST') {
       if (!mindbody.isConfigured()) throw bad('mindbody_not_configured');
       if (IMPORT.running) throw bad('import_running');

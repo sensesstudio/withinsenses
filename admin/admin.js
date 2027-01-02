@@ -609,6 +609,7 @@ function mindbody() {
     if (r.running) { clearTimeout(timer); timer = setTimeout(() => draw().catch(fail), 2000); }
   };
   const start = dryRun => api('/admin/api/mindbody/import', { method: 'POST', body: { dryRun, since: $('mb-since').value || null } }).then(() => { toast(dryRun ? '預覽開始' : '匯入開始'); draw(); }).catch(fail);
+  $('mb-test').onclick = () => { $('mb-test').disabled = true; $('mb-test-result').textContent = '連線中…'; api('/admin/api/mindbody/test', { method: 'POST' }).then(r => { $('mb-test-result').textContent = r.ok ? `連線成功：以 ${r.user || '員工'} 登入，Mindbody 有 ${r.clients ?? '?'} 位客人（${r.ms} ms）` : `連線失敗：${r.error}`; }).catch(fail).finally(() => $('mb-test').disabled = false); };
   $('mb-dry').onclick = () => start(true);
   $('mb-run').onclick = () => { if (confirm('正式匯入會把 Mindbody 的客人、套票餘額及預約寫入此系統。已對應的資料會更新。繼續？')) start(false); };
   draw().catch(fail);
