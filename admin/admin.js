@@ -36,7 +36,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { code: j.error, detail: j.detail });
   return j;
 }
-const ERR = { forbidden: '你的帳戶沒有此權限', bad_username: '登入名只可用英文、數字、點、底線或連字號（2 至 30 位）', bad_role: '角色不正確', weak_password: '密碼至少 8 位', username_taken: '登入名已被使用', wrong_password: '現時密碼不正確', self_demote: '不能把自己的角色降級', self_disable: '不能停用自己的帳戶', last_owner: '至少要保留一個老闆帳戶', env_account: '此帳戶由 Railway 變數設定，請在資料庫建立帳戶後再改密碼', pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
+const ERR = { room_taken: '該房間／床位此時段已被佔用，請選另一個', last_room: '至少要保留一個房間或床位', forbidden: '你的帳戶沒有此權限', bad_username: '登入名只可用英文、數字、點、底線或連字號（2 至 30 位）', bad_role: '角色不正確', weak_password: '密碼至少 8 位', username_taken: '登入名已被使用', wrong_password: '現時密碼不正確', self_demote: '不能把自己的角色降級', self_disable: '不能停用自己的帳戶', last_owner: '至少要保留一個老闆帳戶', env_account: '此帳戶由 Railway 變數設定，請在資料庫建立帳戶後再改密碼', pack5_discount: '5 次套票折扣不可多於單次價 15%', pack10_discount: '10 次套票折扣不可多於單次價 25%', bad_price: '價錢要是整數', bad_hours: '營業時間不正確', bad_policy: '小時數不正確', last_service: '至少要保留一款療程', no_staff: '該時段沒有治療師當值', therapist_unavailable: '該治療師此時段不當值（可在更表頁修改）', pack_locked: '套票預約不能改療程長度，請先取消再重新預約', name_required: '請填名字', bad_date: '日期不正確', slot_taken: '此時段已有預約（只有一間房）', outside_hours: '不在營業時間內或超過關門時間', in_past: '時間已過', too_far_ahead: '超出可預約日數', no_pack_credit: '此客人沒有可用的套票餘額', customer_required: '請填客人姓名及電話', not_confirmed: '此預約已不是「已確認」狀態', db_not_ready: '資料庫未連接' };
 const toastEl = (() => { const t = document.createElement('div'); t.className = 'toast'; t.style.display = 'none'; t.style.position = 'fixed'; document.body.appendChild(t); return t; })();
 let toastT; function toast(msg) { toastEl.textContent = msg; toastEl.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2800); }
 const fail = e => toast(ERR[e.code] || (e.detail ? e.code + '：' + e.detail : '未能完成，請再試一次'));
@@ -64,7 +64,8 @@ async function slotOptions(date, minutes, ignoreId) {
 /* ---------- 預約日曆 ---------- */
 function calendar() {
   let weekStart = monday(today()), sel = null, data = null, mode = 'view'; // mode: view | new | move | confirm
-  let view = localStorage.getItem('ws_cal_view') === 'list' ? 'list' : 'week'; // week | list
+  let view = ['list', 'day'].includes(localStorage.getItem('ws_cal_view')) ? localStorage.getItem('ws_cal_view') : 'week'; // week | day | list
+  let dayCursor = today();
   let pending = null; // 拖放／拉長後等待確認：{ booking, date, time, minutes }
   let dayCache = {};  // date -> availability（拖放時即時判斷）
   const avail = async (date, ignoreId) => { const k = date + ':' + ignoreId; if (!dayCache[k]) dayCache[k] = api('/admin/api/availability?date=' + date + '&ignore=' + ignoreId).catch(() => ({ slots: [] })); return dayCache[k]; };
@@ -72,34 +73,44 @@ function calendar() {
   let preSlot = null; // 點空白格：{ date, time } 預先填入新增預約表格
   const draw = async () => {
     const M = await meta(); dayCache = {};
-    data = await api('/admin/api/calendar?from=' + weekStart + '&days=7');
+    const dayMode = view === 'day';
+    data = await api(dayMode ? '/admin/api/calendar?from=' + dayCursor + '&days=1' : '/admin/api/calendar?from=' + weekStart + '&days=7');
     const evs = data.bookings;
-    $('range').textContent = md(weekStart) + ' – ' + md(addDays(weekStart, 6));
-    $('n-week').textContent = evs.filter(e => e.status === 'confirmed').length;
+    $('range').textContent = dayMode ? mdw(dayCursor) + (dayCursor === data.today ? ' · 今日' : '') : md(weekStart) + ' – ' + md(addDays(weekStart, 6));
+    $('n-week').textContent = evs.filter(e => e.status === 'confirmed').length; $('n-week').nextElementSibling.textContent = dayMode ? '當日預約' : '本週預約';
     $('n-today').textContent = evs.filter(e => e.date === data.today && e.status === 'confirmed').length;
     $('n-un').textContent = evs.filter(e => !e.therapistId && e.status === 'confirmed').length;
     const open = tToM(M.hours.open), close = tToM(M.hours.close), H = (close - open) / 60;
     let h = '<div></div>';
-    for (let i = 0; i < 7; i++) { const d = addDays(weekStart, i), t = d === data.today; h += `<div class="dh"><small>週${WD[D(d).getDay()]}${t ? ' · 今日' : ''}</small><b class="${t ? 'today' : ''}">${D(d).getDate()}</b></div>`; }
+    const colDefs = dayMode ? M.rooms.map(r => ({ date: dayCursor, room: r })) : Array.from({ length: 7 }, (_, i) => ({ date: addDays(weekStart, i), room: null }));
+    for (const cd of colDefs) { const d = cd.date, t = d === data.today; h += cd.room ? `<div class="dh"><small>${evs.filter(e => e.roomId === cd.room.id && e.status === 'confirmed').length} 個預約</small><b style="font-size:15px">${esc(cd.room.name)}</b></div>` : `<div class="dh"><small>週${WD[D(d).getDay()]}${t ? ' · 今日' : ''}</small><b class="${t ? 'today' : ''}">${D(d).getDate()}</b></div>`; }
     h += `<div class="hours" style="height:${H * 60}px">` + Array.from({ length: H + 1 }, (_, i) => `<div style="top:${i * 60}px">${mToT(open + i * 60)}</div>`).join('') + '</div>';
-    for (let i = 0; i < 7; i++) {
-      const d = addDays(weekStart, i);
-      h += `<div class="col ${d === data.today ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}" title="點空白位置替客人新增預約">` + evs.filter(e => e.date === d).map(e => {
-        const top = tToM(e.time) - open, hgt = e.minutes, done = e.status !== 'confirmed';
-        return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;padding:${hgt <= 30 ? '5px 8px' : '7px 8px'};${done ? 'opacity:.5' : ''}" title="${done ? '' : '拖動改時間；拉底邊改療程長度'}">
-          <div style="white-space:nowrap"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${e.minutes} 分鐘${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}${done ? '' : '<div class="rs"></div>'}</a>`;
+    $('grid').style.gridTemplateColumns = dayMode ? `56px repeat(${Math.max(1, M.rooms.length)}, minmax(0, 1fr))` : '';
+    for (const cd of colDefs) {
+      const d = cd.date;
+      const dayEvs = evs.filter(e => e.date === d && (!cd.room || e.roomId === cd.room.id)).sort((a, b) => a.time.localeCompare(b.time) || b.minutes - a.minutes);
+      // 同一時段多個房間的預約並排顯示：把重疊的預約分組，組內分欄
+      const lanes = new Map(); let cluster = [], clusterEnd = -1;
+      const flush = () => { const n = Math.max(1, ...cluster.map(x => x.lane + 1)); cluster.forEach(x => lanes.set(x.e.id, { lane: x.lane, n })); cluster = []; };
+      for (const e of dayEvs) { const s0 = tToM(e.time), e0 = s0 + e.minutes; if (cluster.length && s0 >= clusterEnd) flush(); const used = cluster.filter(x => x.end > s0).map(x => x.lane); let lane = 0; while (used.includes(lane)) lane++; cluster.push({ e, lane, end: e0 }); clusterEnd = Math.max(clusterEnd, e0); }
+      if (cluster.length) flush();
+      h += `<div class="col ${d === data.today && !cd.room ? 'today' : ''}" style="height:${H * 60}px" data-date="${d}" ${cd.room ? `data-room="${cd.room.id}"` : ''} title="點空白位置替客人新增預約">` + dayEvs.map(e => {
+        const top = tToM(e.time) - open, hgt = e.minutes, done = e.status !== 'confirmed', L = lanes.get(e.id) || { lane: 0, n: 1 }, narrow = L.n > 1;
+        const pos = narrow ? `left:calc(${L.lane / L.n * 100}% + 3px);width:calc(${100 / L.n}% - 5px);right:auto;` : '';
+        return `<a href="#" class="ev ${thClass(e, M)} ${sel && String(sel.id) === String(e.id) ? 'sel' : ''} ${narrow ? 'narrow' : ''}" data-id="${e.id}" style="top:${top}px;height:${hgt}px;${pos}padding:${hgt <= 30 ? '5px 6px' : '7px 8px'};${done ? 'opacity:.5' : ''}" title="${esc(e.customer)} · ${e.room || ''}${done ? '' : ' · 拖動改時間；拉底邊改療程長度'}">
+          <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${e.time}</b> ${esc(e.customer)}</div>${hgt >= 45 ? `<div class="m">${narrow ? '' : e.minutes + ' 分鐘' + (cd.room ? '' : ' · ')}${cd.room ? '' : esc(e.room || '')}${done ? ' · ' + STATUS[e.status] : ''}</div>` : ''}${hgt >= 60 ? (e.therapist ? `<div class="m">${esc(e.therapist)}</div>` : '<div class="u">未編配</div>') : ''}${done ? '' : '<div class="rs"></div>'}</a>`;
       }).join('') + '</div>';
     }
     $('grid').innerHTML = h;
     drawList(evs, M);
-    $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${thColor(i)})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span><span style="margin-left:auto">私人房一間 · 拖動預約改時間，拉底邊改長度，改前會先確認</span>';
+    $('legend').innerHTML = M.therapists.map((t, i) => `<span><i style="background:var(${thColor(i)})"></i>${esc(t.name)}</span>`).join('') + '<span><i style="background:var(--ivory);border:1.5px dashed var(--rust)"></i>未編配治療師</span>' + `<span style="margin-left:auto">${M.rooms.length} 個資源（${M.rooms.map(r => esc(r.name)).join('、')}）· 拖動改時間，日視圖可拖到另一欄換房，改前會先確認</span>`;
     $('grid').querySelectorAll('.ev').forEach(a => { a.onclick = ev => { ev.preventDefault(); if (a.dataset.dragged) { delete a.dataset.dragged; return; } sel = evs.find(x => String(x.id) === a.dataset.id); mode = 'view'; pending = null; drawDetail(); }; });
     bindDrag(evs, M, open, close);
     $('grid').querySelectorAll('.col').forEach(col => col.onclick = ev => {
       if (ev.target.closest('.ev') || ev.target.classList.contains('dragghost')) return;
       const r = col.getBoundingClientRect(); let m = open + Math.floor((ev.clientY - r.top) / M.hours.step) * M.hours.step; m = Math.max(open, Math.min(close - M.hours.step, m));
       const date = col.dataset.date; if (date < data.today || (date === data.today && m <= tToM(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong', hour: '2-digit', minute: '2-digit' })))) return toast('此時間已過');
-      preSlot = { date, time: mToT(m) }; sel = null; pending = null; mode = 'new'; drawDetail();
+      preSlot = { date, time: mToT(m), roomId: col.dataset.room ? Number(col.dataset.room) : null }; sel = null; pending = null; mode = 'new'; drawDetail();
     });
     if (sel) sel = evs.find(x => String(x.id) === String(sel.id)) || null;
     drawDetail();
@@ -110,13 +121,13 @@ function calendar() {
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     box.innerHTML = days.map(d => { const rows = evs.filter(e => e.date === d).sort((a, b) => a.time.localeCompare(b.time)); const t = d === data.today;
       return `<section class="lv-day"><h3 class="${t ? 'today' : ''}">${mdw(d)}${t ? '<small>今日</small>' : ''}<small>${rows.filter(e => e.status === 'confirmed').length} 個預約${rows.some(e => e.status === 'confirmed' && !e.therapistId) ? ' · <span style="color:var(--rust)">有未編配</span>' : ''}</small></h3>
-        ${rows.length ? `<table class="lv"><thead><tr><th scope="col">時間</th><th scope="col">客人</th><th scope="col">電話</th><th scope="col">療程</th><th scope="col">治療師</th><th scope="col">付款</th><th scope="col">狀態</th><th scope="col">備註</th></tr></thead><tbody>
-          ${rows.map(e => { const done = e.status !== 'confirmed', i = M.therapists.findIndex(x => String(x.id) === String(e.therapistId)); return `<tr data-id="${e.id}" class="${sel && String(sel.id) === String(e.id) ? 'sel' : ''}"><th scope="row" class="${done ? 'done' : ''}" style="font-weight:400">${e.time} – ${e.end}</th><td class="${done ? 'done' : ''}">${esc(e.customer)}</td><td class="muted ${done ? 'done' : ''}">${esc(e.phone)}</td><td class="${done ? 'done' : ''}">${e.minutes} 分鐘 · ${e.area}</td>
+        ${rows.length ? `<table class="lv"><thead><tr><th scope="col">時間</th><th scope="col">客人</th><th scope="col">電話</th><th scope="col">療程</th><th scope="col">房間／床位</th><th scope="col">治療師</th><th scope="col">付款</th><th scope="col">狀態</th><th scope="col">備註</th></tr></thead><tbody>
+          ${rows.map(e => { const done = e.status !== 'confirmed', i = M.therapists.findIndex(x => String(x.id) === String(e.therapistId)); return `<tr data-id="${e.id}" class="${sel && String(sel.id) === String(e.id) ? 'sel' : ''}"><th scope="row" class="${done ? 'done' : ''}" style="font-weight:400">${e.time} – ${e.end}</th><td class="${done ? 'done' : ''}">${esc(e.customer)}</td><td class="muted ${done ? 'done' : ''}">${esc(e.phone)}</td><td class="${done ? 'done' : ''}">${e.minutes} 分鐘 · ${e.area}</td><td class="${done ? 'done' : ''}">${esc(e.room || '—')}</td>
             <td class="${done ? 'done' : ''}">${e.therapist ? `<i class="dot" style="background:var(${thColor(Math.max(0, i))})"></i>${esc(e.therapist)}` : done ? '—' : '<span class="warn">未編配</span>'}</td><td class="${done ? 'done' : ''}">${pmChip(e.payment)}</td><td class="${e.status === 'confirmed' ? 'ok' : 'muted'}">${STATUS[e.status]}</td><td class="muted" style="white-space:normal;max-width:220px;font-size:12px">${esc((e.healthNotes || '').slice(0, 60))}</td></tr>`; }).join('')}</tbody></table>` : '<div class="lv-empty">沒有預約</div>'}</section>`; }).join('');
     box.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { sel = evs.find(x => String(x.id) === tr.dataset.id); mode = 'view'; pending = null; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); $('grid').querySelectorAll('.ev').forEach(a => a.classList.toggle('sel', a.dataset.id === tr.dataset.id)); drawDetail(); });
   };
-  const applyView = () => { $('grid').hidden = view !== 'week'; $('list').hidden = view !== 'list'; $('legend').hidden = view !== 'week'; $('view').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === view))); localStorage.setItem('ws_cal_view', view); };
-  $('view').querySelectorAll('button').forEach(b => b.onclick = () => { view = b.dataset.v; applyView(); });
+  const applyView = () => { $('grid').hidden = view === 'list'; $('list').hidden = view !== 'list'; $('legend').hidden = view === 'list'; $('view').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === view))); localStorage.setItem('ws_cal_view', view); };
+  $('view').querySelectorAll('button').forEach(b => b.onclick = () => { const was = view; view = b.dataset.v; applyView(); if ((was === 'day') !== (view === 'day')) { if (view === 'day' && (dayCursor < weekStart || dayCursor > addDays(weekStart, 6))) dayCursor = weekStart === monday(today()) ? today() : weekStart; if (view !== 'day') weekStart = monday(dayCursor); draw().catch(fail); } });
   applyView();
   /* 拖放（改日期／時間）及拉長縮短（改療程），放手後只顯示確認，按「確認」才寫入 */
   const bindDrag = (evs, M, open, close) => {
@@ -125,13 +136,20 @@ function calendar() {
     let ghost = null, drag = null;
     const colAt = x => cols.find(c => { const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; });
     const show = (col, top, hgt, text, bad) => { if (!ghost) { ghost = document.createElement('div'); ghost.className = 'dragghost'; } if (ghost.parentNode !== col) col.appendChild(ghost); ghost.style.top = top + 'px'; ghost.style.height = hgt + 'px'; ghost.textContent = text; ghost.classList.toggle('bad', !!bad); };
-    const okAt = async (e, date, m, mins) => { const a = await avail(date, e.id); const sl = a.slots.find(x => x.time === mToT(m)); return !!(sl && sl.max >= mins && !sl.past); };
+    const roomCache = {};
+    const okAt = async (e, date, m, mins, room) => {
+      const a = await avail(date, e.id); const sl = a.slots.find(x => x.time === mToT(m)); if (!(sl && !sl.past)) return false;
+      if (!room) return sl.max >= mins;
+      // 日視圖：要該資源本身有空，並且有治療師當值
+      const k = [date, mToT(m), mins, e.id].join('|'); if (!roomCache[k]) roomCache[k] = api('/admin/api/rooms/free?date=' + date + '&time=' + mToT(m) + '&minutes=' + mins + '&ignore=' + e.id).then(r => r.rooms.map(x => x.id)).catch(() => []);
+      const free = await roomCache[k]; return free.includes(room) && !sl.noStaff && m + mins <= close;
+    };
     grid.querySelectorAll('.ev').forEach(el => {
       const e = evs.find(x => String(x.id) === el.dataset.id); if (!e || e.status !== 'confirmed') return;
       el.addEventListener('pointerdown', ev => {
         if (ev.button !== 0) return;
         const resize = ev.target.classList.contains('rs');
-        drag = { e, el, resize, x0: ev.clientX, y0: ev.clientY, m0: tToM(e.time), moved: false, date: e.date, m: tToM(e.time), mins: e.minutes, ok: false };
+        drag = { e, el, resize, x0: ev.clientX, y0: ev.clientY, m0: tToM(e.time), moved: false, date: e.date, m: tToM(e.time), mins: e.minutes, room: el.parentNode.dataset.room ? Number(el.parentNode.dataset.room) : null, ok: false };
         el.setPointerCapture(ev.pointerId); ev.preventDefault();
       });
       el.addEventListener('pointermove', async ev => {
@@ -146,10 +164,10 @@ function calendar() {
           drag.mins = fit; drag.date = drag.e.date; drag.m = drag.m0;
         } else {
           let m = Math.round((drag.m0 + dy) / STEP) * STEP; m = Math.max(open, Math.min(close - STEP, m));
-          drag.m = m; drag.date = col.dataset.date; drag.mins = drag.e.minutes;
+          drag.m = m; drag.date = col.dataset.date; drag.mins = drag.e.minutes; drag.room = col.dataset.room ? Number(col.dataset.room) : null;
         }
-        const same = drag.date === drag.e.date && drag.m === drag.m0 && drag.mins === drag.e.minutes;
-        drag.ok = same ? true : await okAt(drag.e, drag.date, drag.m, drag.mins);
+        const same = drag.date === drag.e.date && drag.m === drag.m0 && drag.mins === drag.e.minutes && (!drag.room || drag.room === drag.e.roomId);
+        drag.ok = same ? true : await okAt(drag.e, drag.date, drag.m, drag.mins, drag.room);
         if (!drag || drag.el !== el) return;
         show(col, drag.m - open, drag.mins, `${mToT(drag.m)} – ${mToT(drag.m + drag.mins)} · ${drag.mins} 分鐘${drag.ok ? '' : ' · 不可用'}`, !drag.ok);
       });
@@ -158,17 +176,19 @@ function calendar() {
         const d = drag; drag = null; el.classList.remove('drag'); if (ghost) { ghost.remove(); ghost = null; }
         if (!d.moved) return;
         setTimeout(() => delete el.dataset.dragged, 0);
-        const same = d.date === d.e.date && d.m === d.m0 && d.mins === d.e.minutes;
+        const roomChanged = !!(d.room && d.room !== d.e.roomId);
+        const same = d.date === d.e.date && d.m === d.m0 && d.mins === d.e.minutes && !roomChanged;
         if (same) return;
-        if (!d.ok) { toast('該時間不可用（已有預約、沒有治療師當值或超出營業時間）'); return; }
-        sel = d.e; pending = { booking: d.e, date: d.date, time: mToT(d.m), minutes: d.mins }; mode = 'confirm'; drawDetail();
+        if (!d.ok) { toast('該位置不可用（該資源已被佔用、沒有治療師當值或超出營業時間）'); return; }
+        sel = d.e; pending = { booking: d.e, date: d.date, time: mToT(d.m), minutes: d.mins, roomId: roomChanged ? d.room : null }; mode = 'confirm'; drawDetail();
       };
       el.addEventListener('pointerup', finish); el.addEventListener('pointercancel', finish);
     });
   };
   const drawConfirm = async (box, M) => {
-    const { booking: e, date, time, minutes } = pending, end = mToT(tToM(time) + minutes);
+    const { booking: e, date, time, minutes, roomId } = pending, end = mToT(tToM(time) + minutes);
     const changes = [];
+    if (roomId) changes.push(['房間／床位', esc(e.room || '—') + ' → ' + esc((M.rooms.find(r => r.id === roomId) || {}).name || '')]);
     if (date !== e.date) changes.push(['日期', mdw(e.date) + ' → ' + mdw(date)]);
     if (time !== e.time) changes.push(['時間', e.time + ' → ' + time]);
     if (minutes !== e.minutes) changes.push(['療程', e.minutes + ' 分鐘 → ' + minutes + ' 分鐘']);
@@ -180,7 +200,7 @@ function calendar() {
         <div style="margin-top:16px;display:flex;gap:8px"><button class="btn sm" id="cf-ok" ${packNote ? 'disabled' : ''}>確認改動</button><button class="btn ghost sm" id="cf-x">取消</button></div></div>
       <p class="note">尚未寫入。按「確認改動」才會更改預約。</p>`;
     $('cf-x').onclick = () => { pending = null; mode = 'view'; drawDetail(); };
-    $('cf-ok').onclick = () => { const body = {}; if (date !== e.date || time !== e.time) { body.date = date; body.time = time; } if (minutes !== e.minutes) body.minutes = minutes;
+    $('cf-ok').onclick = () => { const body = {}; if (date !== e.date || time !== e.time) { body.date = date; body.time = time; } if (minutes !== e.minutes) body.minutes = minutes; if (roomId) body.roomId = roomId;
       api('/admin/api/bookings/' + e.id, { method: 'PATCH', body }).then(r => { pending = null; mode = 'view'; toast(r.therapistDropped ? '已更改，治療師改為未編配' : '已更改'); draw(); }).catch(fail); };
   };
   const drawDetail = async () => {
@@ -191,9 +211,10 @@ function calendar() {
     const e = sel;
     if (mode === 'move') return drawMove(box, M, e);
     const okTh = e.status === 'confirmed' ? await api('/admin/api/therapists/available?date=' + e.date + '&time=' + e.time + '&minutes=' + e.minutes).then(r => r.ids).catch(() => M.therapists.map(t => t.id)) : [];
+    const okRooms = e.status === 'confirmed' ? await api('/admin/api/rooms/free?date=' + e.date + '&time=' + e.time + '&minutes=' + e.minutes + '&ignore=' + e.id).then(r => r.rooms.map(x => x.id)).catch(() => []) : [];
     box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px"><div class="label">已選預約</div><span class="badge" ${e.status !== 'confirmed' ? 'style="background:var(--sand);color:var(--taupe)"' : ''}><i></i>${STATUS[e.status]}</span></div>
       <h2 class="serif" style="font-weight:400;font-size:30px;line-height:1.1;color:var(--espresso);margin:12px 0 4px">${esc(e.customer)}</h2><div class="muted">${esc(e.phone)}</div>
-      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' + (e.createdBy ? ' · ' + esc(e.createdBy) : '') : '網上預約（客人自行）']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+      <div class="kvs">${[['預約編號', `<span style="letter-spacing:.06em">${e.ref}</span>`], ['療程', `${e.minutes} 分鐘 · ${e.area}`], ['房間／床位', e.status === 'confirmed' ? `<select id="rm" style="height:30px;font-size:12px;padding:0 6px;border-radius:8px;border:1px solid var(--linen);background:var(--ivory);font:inherit;color:var(--espresso)">${M.rooms.map(r => `<option value="${r.id}" ${r.id === e.roomId ? 'selected' : ''} ${okRooms.includes(r.id) || r.id === e.roomId ? '' : 'disabled'}>${esc(r.name)}${okRooms.includes(r.id) || r.id === e.roomId ? '' : '（已佔用）'}</option>`).join('')}</select>` : esc(e.room || '—')], ['日期', mdw(e.date)], ['時間', `${e.time} – ${e.end}`], ['付款', payLabel(e)], ['來源', e.source === 'staff' ? '員工代訂' + (e.createdBy ? ' · ' + esc(e.createdBy) : '') : '網上預約（客人自行）']].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
       <div class="sec"><div class="field"><label for="th">治療師</label><select id="th" ${e.status !== 'confirmed' ? 'disabled' : ''}><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}" ${String(t.id) === String(e.therapistId) ? 'selected' : ''} ${okTh.includes(t.id) || String(t.id) === String(e.therapistId) ? '' : 'disabled'}>${esc(t.name)}${okTh.includes(t.id) ? '' : '（不當值）'}</option>`).join('')}</select></div>
         ${e.therapistId || e.status !== 'confirmed' ? '' : '<p class="warnp">此預約尚未編配治療師。</p>'}</div>
       <div class="sec"><div class="label">健康及注意事項</div><p class="note" style="font-size:13px;margin-top:8px">${e.healthNotes ? esc(e.healthNotes) : '客人未有填寫。'}</p></div>
@@ -207,6 +228,7 @@ function calendar() {
     if ($('b-wa')) { $('b-wa').onclick = () => { api('/admin/api/bookings/' + e.id + '/confirmation', { method: 'POST', body: { channel: 'whatsapp' } }).then(r => { sel = r.booking; drawDetail(); }).catch(() => {}); };
       $('b-em').onclick = () => { $('b-em').disabled = true; api('/admin/api/bookings/' + e.id + '/confirmation', { method: 'POST', body: { channel: 'email' } }).then(r => { toast({ sent: '確認電郵已寄出', failed: '寄送失敗：' + (r.error || ''), skipped: 'SMTP 未設定，電郵只記錄未寄出' }[r.status] || r.status); sel = r.booking; drawDetail(); }).catch(e => { $('b-em').disabled = false; fail(e); }); }; }
     $('th').onchange = ev => patch({ therapistId: ev.target.value || null });
+    if ($('rm')) $('rm').onchange = ev => patch({ roomId: Number(ev.target.value) });
     if ($('b-move')) { $('b-move').onclick = () => { mode = 'move'; drawDetail(); }; $('b-done').onclick = () => patch({ status: 'completed' }); $('b-noshow').onclick = () => confirm('標記為缺席？') && patch({ status: 'no_show' });
       $('b-cancel').onclick = () => confirm(`取消 ${e.customer} ${mdw(e.date)} ${e.time} 的預約？`) && patch({ status: 'cancelled' }); }
   };
@@ -227,6 +249,7 @@ function calendar() {
         <div class="field"><label for="n-svc">療程</label><select id="n-svc">${M.services.map(s => `<option value="${s.minutes}">${s.label} · ${s.area}</option>`).join('')}</select></div>
         <div class="field"><label for="n-date">日期</label><input id="n-date" type="date" value="${today()}" min="${today()}"></div>
         <div class="field"><label for="n-time">時間</label><select id="n-time"></select></div>
+        <div class="field"><label for="n-room">房間／床位</label><select id="n-room"><option value="">自動分配</option>${M.rooms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="n-th">治療師</label><select id="n-th"><option value="">未編配</option>${M.therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="n-pay">付款</label><select id="n-pay">${['cash', 'card_in_store', 'payme', 'fps', 'pack', 'complimentary', 'unpaid'].map(k => `<option value="${k}">${PAY[k]}</option>`).join('')}</select></div>
         <div class="field" id="n-amt-w"><label for="n-amt">金額（$）</label><input id="n-amt" type="number" min="0" step="1"></div>
@@ -236,13 +259,14 @@ function calendar() {
     let picked = null;
     const svc = () => M.services.find(s => String(s.minutes) === $('n-svc').value);
     const fillTh = async () => { if (!$('n-time').value) return; const ids = await api('/admin/api/therapists/available?date=' + $('n-date').value + '&time=' + $('n-time').value + '&minutes=' + svc().minutes).then(r => r.ids).catch(() => []); const keep = $('n-th').value; $('n-th').innerHTML = '<option value="">未編配</option>' + M.therapists.filter(t => ids.includes(t.id)).map(t => `<option value="${t.id}" ${String(t.id) === keep ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); };
-    const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; await fillTh(); };
-    $('n-time').onchange = fillTh;
+    const fillTime = async () => { const keep = $('n-time').value; const opts = await slotOptions($('n-date').value, svc().minutes).catch(() => []); $('n-time').innerHTML = opts.map(t => `<option ${t === keep ? 'selected' : ''}>${t}</option>`).join('') || '<option value="">當日沒有空位</option>'; await fillTh(); await fillRooms(); };
+    const fillRooms = async () => { if (!$('n-time').value) return; const free = await api('/admin/api/rooms/free?date=' + $('n-date').value + '&time=' + $('n-time').value + '&minutes=' + svc().minutes).then(r => r.rooms.map(x => x.id)).catch(() => M.rooms.map(r => r.id)); const keep = $('n-room').value; $('n-room').innerHTML = '<option value="">自動分配</option>' + M.rooms.map(r => `<option value="${r.id}" ${String(r.id) === keep ? 'selected' : ''} ${free.includes(r.id) ? '' : 'disabled'}>${esc(r.name)}${free.includes(r.id) ? '' : '（已佔用）'}</option>`).join(''); if (keep && !free.includes(Number(keep))) $('n-room').value = ''; };
+    $('n-time').onchange = () => { fillTh(); fillRooms(); };
     const fillAmt = () => { const s = svc(), p = $('n-pay').value; $('n-amt-w').style.display = p === 'pack' ? 'none' : ''; $('n-amt').value = p === 'pack' || p === 'complimentary' ? 0 : s.single; $('n-amt').readOnly = p === 'complimentary'; };
     $('n-svc').onchange = () => { fillTime(); fillAmt(); }; $('n-date').onchange = fillTime; $('n-pay').onchange = fillAmt;
     if (preSlot) { $('n-date').value = preSlot.date; }
     await fillTime(); fillAmt();
-    if (preSlot) { const want = preSlot.time; preSlot = null; if ([...$('n-time').options].some(o => o.value === want)) $('n-time').value = want; else toast(want + ' 不可預約（已有預約或沒有治療師當值），請另選時間'); await fillTh(); }
+    if (preSlot) { const want = preSlot.time, wantRoom = preSlot.roomId; preSlot = null; if ([...$('n-time').options].some(o => o.value === want)) $('n-time').value = want; else toast(want + ' 不可預約（已有預約或沒有治療師當值），請另選時間'); await fillTh(); await fillRooms(); if (wantRoom) { const o = $('n-room').querySelector(`option[value="${wantRoom}"]`); if (o && !o.disabled) $('n-room').value = String(wantRoom); else toast('該資源此時段已被佔用'); } }
     let t; $('n-q').oninput = () => { clearTimeout(t); picked = null; $('n-newc').style.display = ''; const q = $('n-q').value.trim(); if (q.length < 2) { $('n-hits').innerHTML = ''; return; }
       t = setTimeout(async () => { const r = await api('/admin/api/customers?q=' + encodeURIComponent(q)); $('n-hits').innerHTML = r.customers.slice(0, 6).map(c => `<button type="button" class="btn sec sm" style="justify-content:flex-start" data-id="${c.id}">${esc(c.name)} · ${esc(c.phone)}${c.credits ? ' · 套票餘 ' + c.credits : ''}</button>`).join('');
         $('n-hits').querySelectorAll('button').forEach(b => b.onclick = () => { picked = r.customers.find(c => String(c.id) === b.dataset.id); $('n-q').value = picked.name + ' · ' + picked.phone; $('n-hits').innerHTML = ''; $('n-newc').style.display = 'none'; }); }, 250); };
@@ -250,13 +274,13 @@ function calendar() {
     $('n-x').onclick = () => { mode = 'view'; drawDetail(); };
     $('n-ok').onclick = () => {
       if (!$('n-time').value) return toast('請選時間');
-      const body = { date: $('n-date').value, time: $('n-time').value, minutes: svc().minutes, therapistId: $('n-th').value || null, payment: $('n-pay').value, amount: Number($('n-amt').value) || 0, healthNotes: $('n-notes').value };
+      const body = { date: $('n-date').value, time: $('n-time').value, minutes: svc().minutes, therapistId: $('n-th').value || null, roomId: $('n-room').value || null, payment: $('n-pay').value, amount: Number($('n-amt').value) || 0, healthNotes: $('n-notes').value };
       if (picked) body.customerId = picked.id; else body.customer = { name: $('n-name').value, phone: $('n-phone').value, email: $('n-email').value };
       api('/admin/api/bookings', { method: 'POST', body }).then(r => { mode = 'view'; sel = r.booking; weekStart = monday(r.booking.date); toast('已建立 ' + r.booking.ref); draw(); }).catch(fail);
     };
   };
-  $('prev').onclick = () => { weekStart = addDays(weekStart, -7); draw().catch(fail); };
-  $('next').onclick = () => { weekStart = addDays(weekStart, 7); draw().catch(fail); };
+  $('prev').onclick = () => { if (view === 'day') dayCursor = addDays(dayCursor, -1); else weekStart = addDays(weekStart, -7); draw().catch(fail); };
+  $('next').onclick = () => { if (view === 'day') dayCursor = addDays(dayCursor, 1); else weekStart = addDays(weekStart, 7); draw().catch(fail); };
   $('new').onclick = () => { mode = 'new'; drawDetail(); };
   draw().catch(e => { fail(e); $('detail').innerHTML = `<p class="warnp">${ERR[e.code] || '未能載入'}${e.detail ? '：' + esc(e.detail) : ''}</p>`; });
 }
@@ -479,7 +503,13 @@ function pricing() {
     $('h-open').innerHTML = times.map(t => `<option ${t === r.hours.open ? 'selected' : ''}>${t}</option>`).join(''); $('h-close').innerHTML = times.map(t => `<option ${t === r.hours.close ? 'selected' : ''}>${t}</option>`).join('');
     $('h-step').value = String(r.hours.step); $('h-adv').value = r.hours.advanceDays; $('p-cancel').value = r.policy.cancelHours;
     $('l-name').value = r.location.name || ''; $('l-addr').value = r.location.address || ''; $('l-wa').value = r.location.whatsapp || '';
+    const rm = await api('/admin/api/rooms');
+    $('rooms').innerHTML = rm.rooms.map(x => `<tr data-id="${x.id}" style="${x.active ? '' : 'opacity:.55'}"><td><input class="r-name" value="${esc(x.name)}" style="width:200px"></td><td>${x.active ? '<span class="badge">使用中</span>' : '<span class="badge outline">已停用</span>'}</td><td style="white-space:nowrap"><button class="btn sec sm r-save">儲存</button><button class="btn ghost sm r-toggle">${x.active ? '停用' : '啟用'}</button></td></tr>`).join('');
+    $('rooms').querySelectorAll('tr').forEach(tr => { const id = tr.dataset.id, on = tr.style.opacity === '';
+      tr.querySelector('.r-save').onclick = () => api('/admin/api/rooms/' + id, { method: 'PATCH', body: { name: tr.querySelector('.r-name').value } }).then(() => { toast('已儲存'); META = null; draw(); }).catch(fail);
+      tr.querySelector('.r-toggle').onclick = () => { if (on && !confirm('停用後不會再分配新預約到此資源，已有預約不受影響。繼續？')) return; api('/admin/api/rooms/' + id, { method: 'PATCH', body: { active: !on } }).then(() => { META = null; draw(); }).catch(fail); }; });
   };
+  $('r-add').onsubmit = ev => { ev.preventDefault(); api('/admin/api/rooms', { method: 'POST', body: { name: $('r-new').value } }).then(() => { $('r-new').value = ''; META = null; draw(); }).catch(fail); };
   $('h-save').onclick = () => api('/admin/api/settings', { method: 'PATCH', body: { hours: { open: $('h-open').value, close: $('h-close').value, step: Number($('h-step').value), advanceDays: Number($('h-adv').value) }, policy: { cancelHours: Number($('p-cancel').value) } } }).then(() => { toast('已儲存，即時生效'); META = null; }).catch(fail);
   $('l-save').onclick = () => api('/admin/api/settings', { method: 'PATCH', body: { location: { name: $('l-name').value, address: $('l-addr').value, whatsapp: $('l-wa').value } } }).then(() => toast('已儲存')).catch(fail);
   draw().catch(fail);

@@ -132,3 +132,5 @@ table.lv td.done{opacity:.55}
 .chips.big button[aria-pressed=true] i{background:var(--ivory)}
 .renamer{display:inline-flex;align-items:center;gap:6px;align-self:center;margin-left:6px}
 .renamer #rn-form{display:inline-flex;align-items:center;gap:6px}
+.ev.narrow{font-size:10px}
+.ev.narrow .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -43,6 +43,8 @@ const hkDay = off => new Date(Date.now() + 8 * 36e5 + off * 864e5).toISOString()
   let failed = 0;
   try {
     for (let i = 0; i < 50; i++) { try { if ((await call('/api/config')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+    // 這套測試以「只有一個資源」為前提：其餘房間停用
+    await pg.query('update rooms set active=false where sort > 1');
     const mk = async name => (await pg.query(`insert into customers (name, phone, email) values ($1,'91234567',$2) returning id`, [name, name + '@example.com'])).rows[0].id;
     const A = await mk('a'), B = await mk('b');
     const day = hkDay(3), slotOf = async t => (await call('/api/availability?date=' + day)).json.slots.find(s => s.time === t);

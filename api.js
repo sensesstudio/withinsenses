@@ -32,12 +32,13 @@ async function packsOf(customerId) {
   return (await db.q(`select p.id, p.ref, p.total, p.remaining, p.price, p.purchased_at, p.expires_at, s.minutes, s.area from packs p join services s on s.id=p.service_id where p.customer_id=$1 order by p.purchased_at desc`, [customerId])).rows
     .map(p => ({ id: p.id, ref: p.ref, total: p.total, remaining: p.remaining, price: p.price, minutes: p.minutes, area: p.area, purchasedAt: p.purchased_at, expiresAt: p.expires_at }));
 }
-const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, source: b.source, createdBy: b.created_by || null, email: b.customer_email || '', emailConfirmedAt: b.email_confirmed_at || null, whatsappConfirmedAt: b.whatsapp_confirmed_at || null, createdAt: b.created_at });
+const bookingOut = b => ({ id: b.id, ref: b.ref, date: hkDate(b.starts_at), time: hkTime(b.starts_at), end: hkTime(b.ends_at), minutes: b.minutes, area: b.area, status: b.status, payment: b.payment, amount: b.amount, therapistId: b.therapist_id, therapist: b.therapist || null, customerId: b.customer_id, customer: b.customer_name, phone: b.customer_phone, healthNotes: b.health_notes, roomId: b.room_id, room: b.room || null, source: b.source, createdBy: b.created_by || null, email: b.customer_email || '', emailConfirmedAt: b.email_confirmed_at || null, whatsappConfirmedAt: b.whatsapp_confirmed_at || null, createdAt: b.created_at });
 const BOOKING_SQL = `select b.*, s.minutes, s.area, t.name as therapist, c.name as customer_name, c.phone as customer_phone, c.email as customer_email,
   (select coalesce(st.name, replace(ev.actor, 'staff:', '')) from booking_events ev left join staff st on st.username = replace(ev.actor, 'staff:', '') where ev.booking_id=b.id and ev.kind='created' and ev.actor like 'staff:%' limit 1) as created_by,
   (select max(em.sent_at) from emails em where em.booking_id=b.id and em.kind='confirmed' and em.status='sent') as email_confirmed_at,
   (select max(ev.created_at) from booking_events ev where ev.booking_id=b.id and ev.kind='whatsapp_confirmation') as whatsapp_confirmed_at
-  from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id`;
+  , rm.name as room
+  from bookings b join services s on s.id=b.service_id left join therapists t on t.id=b.therapist_id join customers c on c.id=b.customer_id left join rooms rm on rm.id=b.room_id`;
 
 /** 某日每位當值治療師的可用區間（以當日 00:00 起計的分鐘）。*/
 async function therapistWindows(date) {
@@ -60,27 +61,50 @@ async function therapistWindows(date) {
 }
 const availUntil = (w, m) => { const win = w.windows.find(([a, b]) => a <= m && b > m); return win ? win[1] - m : 0; };
 
+/* ---------- 房間及資源 ---------- */
+async function rooms() { return (await db.q('select id, name, active, sort from rooms where active order by sort, id')).rows; }
+/** 某段時間有空的房間（已確認預約及付款中的保留都算佔用）。*/
+async function freeRooms(start, end, { ignoreBookingId = null, ignoreCheckoutId = null } = {}) {
+  return (await db.q(`select r.id, r.name from rooms r where r.active
+      and not exists (select 1 from bookings b where b.room_id=r.id and b.status='confirmed' and b.starts_at < $2 and b.ends_at > $1 and ($3::bigint is null or b.id <> $3))
+      and not exists (select 1 from checkouts co where co.room_id=r.id and co.kind='booking' and co.status='pending' and co.hold_expires_at > now() and co.starts_at < $2 and co.ends_at > $1 and ($4::bigint is null or co.id <> $4))
+      order by r.sort, r.id`, [start, end, ignoreBookingId, ignoreCheckoutId])).rows;
+}
+/** 揀房：指定了就檢查該房有空，否則按次序揀第一間有空的。沒有就回傳 null。*/
+async function pickRoom(start, end, { preferred = null, ignoreBookingId = null, ignoreCheckoutId = null } = {}) {
+  const free = await freeRooms(start, end, { ignoreBookingId, ignoreCheckoutId });
+  if (preferred) return free.find(r => r.id === Number(preferred)) || null;
+  return free[0] || null;
+}
+
 /** 某日各時段最多可預約的分鐘數（0 = 不可選）：房間有空且至少一位治療師當值。*/
 async function availability(date, { ignoreBookingId = null } = {}) {
   const hours = await setting('hours');
   const open = tToM(hours.open), close = tToM(hours.close), step = hours.step;
   const dayStart = at(date, '00:00'), dayEnd = at(addDays(date, 1), '00:00');
-  const rows = (await db.q(`select starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)
-      union all select starts_at, ends_at from checkouts where kind='booking' and status='pending' and hold_expires_at > now() and starts_at < $2 and ends_at > $1`, [dayStart, dayEnd, ignoreBookingId])).rows
-    .map(r => ({ s: (r.starts_at - dayStart) / 6e4, e: (r.ends_at - dayStart) / 6e4 })).sort((a, b) => a.s - b.s);
+  const roomList = await rooms();
+  const rows = (await db.q(`select room_id, starts_at, ends_at from bookings where status='confirmed' and starts_at < $2 and ends_at > $1 and ($3::bigint is null or id <> $3)
+      union all select room_id, starts_at, ends_at from checkouts where kind='booking' and status='pending' and hold_expires_at > now() and starts_at < $2 and ends_at > $1`, [dayStart, dayEnd, ignoreBookingId])).rows
+    .map(r => ({ room: r.room_id, s: (r.starts_at - dayStart) / 6e4, e: (r.ends_at - dayStart) / 6e4 })).sort((a, b) => a.s - b.s);
   const staff = await therapistWindows(date);
   const now = new Date(), todayHK = hkDate(now), nowM = tToM(hkTime(now));
   const slots = [];
   for (let m = open; m < close; m += step) {
-    let max = close - m, booked = false;
-    for (const r of rows) { if (r.s <= m && r.e > m) { booked = true; max = 0; break; } if (r.s > m) { max = Math.min(max, r.s - m); break; } }
+    // 每間房在此時段起有幾多分鐘空檔，取最大
+    let roomMax = 0, freeRooms = 0;
+    for (const room of roomList) {
+      let mx = close - m;
+      for (const r of rows.filter(x => x.room === room.id)) { if (r.s <= m && r.e > m) { mx = 0; break; } if (r.s > m) { mx = Math.min(mx, r.s - m); break; } }
+      if (mx > 0) freeRooms++; roomMax = Math.max(roomMax, mx);
+    }
+    const booked = roomList.length > 0 && freeRooms === 0;
     const staffMax = staff.reduce((best, w) => Math.max(best, availUntil(w, m)), 0);
     const noStaff = !booked && staffMax === 0;
-    max = Math.min(max, staffMax);
+    const max = Math.min(roomMax, staffMax);
     const past = date < todayHK || (date === todayHK && m <= nowM);
-    slots.push({ time: mToT(m), max: past ? 0 : max, booked, past, noStaff });
+    slots.push({ time: mToT(m), max: past ? 0 : max, booked, past, noStaff, freeRooms });
   }
-  return { date, slots, hours };
+  return { date, slots, hours, rooms: roomList.length };
 }
 /** 某時段可編配的治療師 id。*/
 async function availableTherapists(date, time, minutes) {
@@ -170,9 +194,10 @@ async function startCheckout(c, body, origin) {
     const first = await isNewClient(c.id) && svc.price_first != null;
     const amount = first ? svc.price_first : svc.price_single;
     const notes = String(body.healthNotes || '').slice(0, 2000);
+    const room = await pickRoom(start, end); if (!room) throw new ApiError(409, 'slot_taken');
     try {
-      row = (await db.q(`insert into checkouts (customer_id, kind, service_id, starts_at, ends_at, amount, price_kind, health_notes, hold_expires_at) values ($1,'booking',$2,$3,$4,$5,$6,$7,now() + make_interval(mins => $8)) returning *`,
-        [c.id, svc.id, start, end, amount, first ? 'first' : 'single', notes, HOLD_MINUTES])).rows[0];
+      row = (await db.q(`insert into checkouts (customer_id, kind, service_id, starts_at, ends_at, amount, price_kind, health_notes, hold_expires_at, room_id) values ($1,'booking',$2,$3,$4,$5,$6,$7,now() + make_interval(mins => $8),$9) returning *`,
+        [c.id, svc.id, start, end, amount, first ? 'first' : 'single', notes, HOLD_MINUTES, room.id])).rows[0];
     } catch (e) { if (isHoldOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
     if (body.healthNotes != null) await db.q('update customers set health_notes=$1 where id=$2', [notes, c.id]);
   }
@@ -213,8 +238,10 @@ async function fulfilCheckout(sessionId, paymentIntent) {
     // 預約：時段可能已被其他人取得（保留過期後才付款，或員工在付款期間落單）。用 savepoint 嘗試建立。
     await c.query('savepoint make_booking');
     try {
-      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, payment, amount, health_notes, source) values ($1,$2,$3,$4,'online',$5,$6,'online') returning id`,
-        [co.customer_id, co.service_id, co.starts_at, co.ends_at, co.amount, co.health_notes])).rows[0];
+      const room = await pickRoom(co.starts_at, co.ends_at, { preferred: co.room_id, ignoreCheckoutId: co.id }) || await pickRoom(co.starts_at, co.ends_at, { ignoreCheckoutId: co.id });
+      if (!room) throw Object.assign(new Error('no room'), { code: '23P01', constraint: 'one_room' });
+      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, payment, amount, health_notes, source, room_id) values ($1,$2,$3,$4,'online',$5,$6,'online',$7) returning id`,
+        [co.customer_id, co.service_id, co.starts_at, co.ends_at, co.amount, co.health_notes, room.id])).rows[0];
       await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'created', actor, { payment: 'online', amount: co.amount, source: 'online', checkout: co.id }]);
       await c.query(`update checkouts set status='paid', paid_at=now(), booking_id=$1, stripe_payment_intent=$2 where id=$3`, [b.id, paymentIntent, co.id]);
       return { result: 'booking_confirmed' };
@@ -347,7 +374,7 @@ async function deliverEmail(id) {
 }
 const customerById = async id => (await db.q('select * from customers where id=$1', [id])).rows[0];
 
-async function createBooking({ customerId, minutes, date, time, payment, amount, therapistId = null, healthNotes = '', source, actor }) {
+async function createBooking({ customerId, minutes, date, time, payment, amount, therapistId = null, roomId = null, healthNotes = '', source, actor }) {
   const svc = (await db.q('select * from services where minutes=$1 and active', [minutes])).rows[0];
   if (!svc) throw bad('bad_service');
   const start = await withinWindow(date, time, svc.minutes);
@@ -355,10 +382,11 @@ async function createBooking({ customerId, minutes, date, time, payment, amount,
   const okTh = await availableTherapists(date, time, svc.minutes);
   if (!okTh.length) throw new ApiError(409, 'no_staff');
   if (therapistId && !okTh.includes(Number(therapistId))) throw bad('therapist_unavailable');
+  const room = await pickRoom(start, end, { preferred: roomId }); if (!room) throw new ApiError(409, roomId ? 'room_taken' : 'slot_taken');
   try {
     return await db.tx(async c => {
-      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, therapist_id, payment, amount, health_notes, source) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
-        [customerId, svc.id, start, end, therapistId, payment, amount, healthNotes, source])).rows[0];
+      const b = (await c.query(`insert into bookings (customer_id, service_id, starts_at, ends_at, therapist_id, payment, amount, health_notes, source, room_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
+        [customerId, svc.id, start, end, therapistId, payment, amount, healthNotes, source, room.id])).rows[0];
       if (payment === 'pack') { const pid = await usePack(c, customerId, svc.id, b.id, actor); await c.query('update bookings set pack_id=$1 where id=$2', [pid, b.id]); }
       await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'created', actor, { payment, amount, source }]);
       return b.id;
@@ -367,7 +395,7 @@ async function createBooking({ customerId, minutes, date, time, payment, amount,
 }
 async function rescheduleBooking(b, date, time, actor, opts = {}) { return moveBooking(b, { date, time }, actor, opts); }
 /** 改期及／或改療程長度。*/
-async function moveBooking(b, { date, time, minutes }, actor, { staff = false } = {}) {
+async function moveBooking(b, { date, time, minutes, roomId }, actor, { staff = false } = {}) {
   if (b.status !== 'confirmed') throw bad('not_confirmed');
   date = date || hkDate(b.starts_at); time = time || hkTime(b.starts_at);
   let svcId = b.service_id, mins = b.minutes;
@@ -384,9 +412,11 @@ async function moveBooking(b, { date, time, minutes }, actor, { staff = false } 
   if (!okTh.length) throw new ApiError(409, 'no_staff');
   const keepTh = b.therapist_id && okTh.includes(b.therapist_id) ? b.therapist_id : null;
   const end = new Date(start.getTime() + mins * 6e4);
+  const room = await pickRoom(start, end, { preferred: roomId || b.room_id, ignoreBookingId: b.id }) || (roomId ? null : await pickRoom(start, end, { ignoreBookingId: b.id }));
+  if (!room) throw new ApiError(409, roomId ? 'room_taken' : 'slot_taken');
   try {
     await db.tx(async c => {
-      await c.query('update bookings set starts_at=$1, ends_at=$2, service_id=$3, therapist_id=$4 where id=$5', [start, end, svcId, keepTh, b.id]);
+      await c.query('update bookings set starts_at=$1, ends_at=$2, service_id=$3, therapist_id=$4, room_id=$5 where id=$6', [start, end, svcId, keepTh, room.id, b.id]);
       await c.query('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'rescheduled', actor, { from: b.starts_at, to: start, fromMinutes: b.minutes, toMinutes: mins }]);
     });
   } catch (e) { if (isOverlap(e)) throw new ApiError(409, 'slot_taken'); throw e; }
@@ -497,7 +527,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
     const actor = 'staff:' + me.u;
     const need = perm => { if (!staffAuth.can(me, perm)) throw new ApiError(403, 'forbidden'); };
     // 依功能分組的權限檢查
-    if (/^\/admin\/api\/(settings|services)/.test(p)) need('pricing');
+    if (/^\/admin\/api\/(settings|services)/.test(p) || (/^\/admin\/api\/rooms(\/\d+)?$/.test(p) && req.method !== 'GET')) need('pricing');
     else if (/^\/admin\/api\/(purchases|checkouts)/.test(p)) need('payments');
     else if (/^\/admin\/api\/reports/.test(p)) need('reports');
     else if (/^\/admin\/api\/staff(\/|$)/.test(p) && !/^\/admin\/api\/staff\/me/.test(p)) need('staff');
@@ -564,7 +594,24 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       ]);
       return json(res, 200, { from, to, byDay: byDay.rows.map(r => ({ day: r.day, total: r.total, online: r.online || 0, n: r.n })), byMethod: byMethod.rows, byStatus: Object.fromEntries(byStatus.rows.map(r => [r.status, r.n])), byService: byService.rows, byHour: byHour.rows, byTherapist: byTherapist.rows, customers: customers.rows[0], packs: packs.rows[0], liability: liability.rows[0] });
     }
-    if (p === '/admin/api/meta') return json(res, 200, { therapists: await therapists(), services: (await services()).map(svcOut), hours: await setting('hours'), policy: await setting('policy') });
+    if (p === '/admin/api/meta') return json(res, 200, { therapists: await therapists(), rooms: await rooms(), services: (await services()).map(svcOut), hours: await setting('hours'), policy: await setting('policy') });
+    if (p === '/admin/api/rooms/free') {
+      const date = url.searchParams.get('date'), time = url.searchParams.get('time'), minutes = Number(url.searchParams.get('minutes') || 30), ignore = url.searchParams.get('ignore') || null;
+      if (!isDate(date) || !isTime(time)) throw bad('bad_slot');
+      const start = at(date, time), end = new Date(start.getTime() + minutes * 6e4);
+      return json(res, 200, { rooms: await freeRooms(start, end, { ignoreBookingId: ignore }) });
+    }
+    if (p === '/admin/api/rooms' && req.method === 'GET') return json(res, 200, { rooms: (await db.q('select id, name, active, sort from rooms order by sort, id')).rows });
+    if (p === '/admin/api/rooms' && req.method === 'POST') {
+      const b = await readJson(req); const name = String(b.name || '').trim().slice(0, 40); if (!name) throw bad('name_required');
+      const r = await db.q('insert into rooms (name, sort) values ($1, (select coalesce(max(sort),0)+1 from rooms)) returning id', [name]); return json(res, 201, { id: r.rows[0].id });
+    }
+    if ((m = /^\/admin\/api\/rooms\/(\d+)$/.exec(p)) && req.method === 'PATCH') {
+      const b = await readJson(req);
+      if (b.name != null) await db.q('update rooms set name=$1 where id=$2', [String(b.name).trim().slice(0, 40), m[1]]);
+      if (b.active != null) { if (!b.active && (await db.q('select 1 from rooms where active and id<>$1 limit 1', [m[1]])).rowCount === 0) throw bad('last_room'); await db.q('update rooms set active=$1 where id=$2', [!!b.active, m[1]]); }
+      return json(res, 200, { ok: true });
+    }
     if (p === '/admin/api/calendar') {
       const from = url.searchParams.get('from'); if (!isDate(from)) throw bad('bad_date');
       const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') || 7)));
@@ -771,7 +818,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       }
       if (!isDate(b.date) || !isTime(b.time)) throw bad('bad_slot');
       const payment = String(b.payment || 'unpaid'), amount = payment === 'pack' || payment === 'complimentary' ? 0 : Math.max(0, Number(b.amount) || 0);
-      const id = await createBooking({ customerId, minutes: Number(b.minutes), date: b.date, time: b.time, payment, amount, therapistId: b.therapistId ? Number(b.therapistId) : null, healthNotes: String(b.healthNotes || '').slice(0, 2000), source: 'staff', actor });
+      const id = await createBooking({ customerId, minutes: Number(b.minutes), date: b.date, time: b.time, payment, amount, therapistId: b.therapistId ? Number(b.therapistId) : null, roomId: b.roomId ? Number(b.roomId) : null, healthNotes: String(b.healthNotes || '').slice(0, 2000), source: 'staff', actor });
       return json(res, 201, { booking: bookingOut(await getBooking(id)) });
     }
     if ((m = /^\/admin\/api\/bookings\/(\d+)\/confirmation$/.exec(p)) && req.method === 'POST') {
@@ -795,7 +842,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
         if (body.therapistId && !body.force) { const ok = await availableTherapists(hkDate(b.starts_at), hkTime(b.starts_at), b.minutes); if (!ok.includes(Number(body.therapistId))) throw bad('therapist_unavailable'); }
         await db.q('update bookings set therapist_id=$1 where id=$2', [body.therapistId ? Number(body.therapistId) : null, b.id]); await db.q('insert into booking_events (booking_id, kind, actor, detail) values ($1,$2,$3,$4)', [b.id, 'assigned', actor, { therapistId: body.therapistId || null }]); }
       let moved = null;
-      if ((body.date && body.time) || body.minutes) moved = await moveBooking(b, { date: body.date, time: body.time, minutes: body.minutes }, actor, { staff: true });
+      if ((body.date && body.time) || body.minutes || body.roomId) moved = await moveBooking(b, { date: body.date, time: body.time, minutes: body.minutes, roomId: body.roomId }, actor, { staff: true });
       if (body.status === 'cancelled') await cancelBooking(b, actor, { staff: true });
       else if (body.status === 'completed' || body.status === 'no_show') { if (b.status !== 'confirmed') throw bad('not_confirmed'); await db.q('update bookings set status=$1 where id=$2', [body.status, b.id]); await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, body.status, actor]); }
       if ('payment' in body || 'amount' in body) await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [body.payment ?? null, body.amount != null ? Number(body.amount) : null, b.id]);
