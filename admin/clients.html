@@ -26,8 +26,14 @@
 </nav>
 <main>
   <div class="head"><div><div class="eyebrow">Within Senses - Recovery Massage</div><h1 class="pg">客戶</h1></div>
-    <input class="search" id="q" type="search" placeholder="搜尋姓名或電話" aria-label="搜尋客戶"></div>
-  <div class="panel" style="margin-top:28px;overflow-x:auto">
+    <div style="display:flex;gap:8px;align-items:center"><input class="search" id="q" type="search" placeholder="搜尋姓名或電話" aria-label="搜尋客戶"><button class="btn" id="new">新增客戶</button></div></div>
+  <section class="panel" id="newc" hidden style="margin-top:20px"><h2>新增客戶</h2>
+    <form id="newc-form"><div class="grid2" style="margin-top:8px;gap:20px">
+      <div class="kvs" style="flex:1 1 280px;margin-top:0"><div class="field"><label for="c-name">姓名</label><input id="c-name" required></div><div class="field"><label for="c-phone">電話</label><input id="c-phone" placeholder="+852" required></div><div class="field"><label for="c-email">電郵（選填，用來寄確認電郵）</label><input id="c-email" type="email"></div></div>
+      <div class="kvs" style="flex:1 1 280px;margin-top:0"><div class="field"><label for="c-health">健康及注意事項</label><textarea id="c-health" style="height:74px"></textarea></div><div class="field"><label for="c-memo">內部備註</label><textarea id="c-memo" style="height:74px"></textarea></div></div>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px"><button class="btn sm" type="submit">建立</button><button class="btn ghost sm" type="button" id="newc-x">取消</button></div><p class="note" id="newc-dup" style="font-size:12px"></p></form></section>
+  <div class="panel" style="margin-top:20px;overflow-x:auto">
     <table class="t"><thead><tr><th scope="col">姓名</th><th scope="col">電話</th><th scope="col">到訪</th><th scope="col">套票餘額</th><th scope="col">付款方式</th><th scope="col">最近預約</th><th scope="col">狀態</th></tr></thead><tbody id="rows"></tbody></table>
   </div>
 </main>

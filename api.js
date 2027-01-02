@@ -813,7 +813,7 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       if (!customerId) {
         const nc = b.customer || {}; const name = String(nc.name || '').trim().slice(0, 80), phone = String(nc.phone || '').trim().slice(0, 30), email = String(nc.email || '').trim().slice(0, 120);
         if (!name || digits(phone).length < 8) throw bad('customer_required');
-        const existing = (await db.q(`select id from customers where regexp_replace(phone,'\\D','','g') = $1 limit 1`, [digits(phone)])).rows[0];
+        const existing = (await db.q(`select id from customers where right(regexp_replace(phone,'\\D','','g'), 8) = right($1, 8) limit 1`, [digits(phone)])).rows[0];
         customerId = existing ? existing.id : (await db.q('insert into customers (name, phone, email) values ($1,$2,$3) returning id', [name, phone, email])).rows[0].id;
       }
       if (!isDate(b.date) || !isTime(b.time)) throw bad('bad_slot');
@@ -847,6 +847,16 @@ function createApi({ send, readUser, readSession, setCookie, seal, USER_SESSION_
       else if (body.status === 'completed' || body.status === 'no_show') { if (b.status !== 'confirmed') throw bad('not_confirmed'); await db.q('update bookings set status=$1 where id=$2', [body.status, b.id]); await db.q('insert into booking_events (booking_id, kind, actor) values ($1,$2,$3)', [b.id, body.status, actor]); }
       if ('payment' in body || 'amount' in body) await db.q('update bookings set payment=coalesce($1,payment), amount=coalesce($2,amount) where id=$3', [body.payment ?? null, body.amount != null ? Number(body.amount) : null, b.id]);
       return json(res, 200, { booking: bookingOut(await getBooking(b.id)), therapistDropped: !!(moved && moved.therapistDropped) });
+    }
+    if (p === '/admin/api/customers' && req.method === 'POST') {
+      const b = await readJson(req);
+      const name = String(b.name || '').trim().slice(0, 80), phone = String(b.phone || '').trim().slice(0, 30), email = String(b.email || '').trim().slice(0, 120);
+      if (!name || digits(phone).length < 8) throw bad('customer_required');
+      if (email && !emailOk(email)) throw bad('bad_email');
+      const dup = (await db.q(`select id, name, phone from customers where right(regexp_replace(phone,'\\D','','g'), 8) = right($1, 8) limit 1`, [digits(phone)])).rows[0];
+      if (dup && !b.force) throw new ApiError(409, 'customer_exists', { id: dup.id, name: dup.name, phone: dup.phone });
+      const r = await db.q('insert into customers (name, phone, email, health_notes, internal_notes) values ($1,$2,$3,$4,$5) returning id', [name, phone, email, String(b.healthNotes || '').slice(0, 2000), String(b.internalNotes || '').slice(0, 2000)]);
+      return json(res, 201, { id: r.rows[0].id });
     }
     if (p === '/admin/api/customers' && req.method === 'GET') {
       const qs = String(url.searchParams.get('q') || '').trim();
